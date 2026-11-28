@@ -1,5 +1,4 @@
 {
-  "$schema": "https://schema.cloudflare.com/wrangler.json",
   "name": "tourleadertreasurechest",
   "main": "_worker.js",
   "compatibility_date": "2026-11-28",

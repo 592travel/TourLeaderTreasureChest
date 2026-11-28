@@ -1,0 +1,2235 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>智慧排房系統</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+    html { -webkit-text-size-adjust: 100%; }
+    body { -webkit-tap-highlight-color: transparent; padding-bottom: calc(76px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px))); }
+    header { padding-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)); }
+    nav#tabs { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)); }
+    button { touch-action: manipulation; }
+    button:disabled { opacity: .4; }
+    .room-card { transition: transform .08s, box-shadow .15s; }
+    .room-card:active { transform: scale(.97); }
+    .chip-sel { background:#c7d2fe; border-color:#4f46e5; box-shadow: 0 0 0 2px #a5b4fc; }
+    #toast { transition: opacity .25s, transform .25s; }
+    .sheet { animation: up .18s ease-out; }
+    @keyframes up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+
+<!-- ============ 頂部列 ============ -->
+<header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b shadow-sm">
+    <div class="max-w-xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div id="hdrTitle" class="font-bold text-[17px] truncate">🏨 智慧排房系統</div>
+            <div id="hdrSub" class="text-[13px] text-slate-400 truncate"></div>
+        </div>
+        <div id="hdrStat" class="shrink-0 text-sm font-bold text-indigo-700 bg-indigo-50 rounded-full px-3 py-1"></div>
+    </div>
+    <div class="h-1 bg-slate-100"><div id="hdrBar" class="h-1 bg-indigo-500 transition-all" style="width:0%"></div></div>
+    <!-- 步驟 2 專用：目前選取旅客 -->
+    <div id="selBar" class="hidden border-t bg-indigo-50"></div>
+</header>
+
+<main class="max-w-xl mx-auto px-3 pt-3 space-y-3">
+
+<!-- ============ 步驟 1：資料 ============ -->
+<section id="step1" class="space-y-3">
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+        <h2 class="font-bold text-base text-slate-700">① 行程資訊</h2>
+        <input type="text" id="hotelName" placeholder="飯店名稱" class="w-full border rounded-lg px-3 py-2.5 text-base">
+        <div class="grid grid-cols-2 gap-2">
+            <div>
+                <label class="block text-[13px] font-bold text-slate-500 mb-1">入住日期</label>
+                <input type="date" id="checkInDate" class="w-full border rounded-lg px-3 py-2.5 text-base">
+            </div>
+            <div>
+                <label class="block text-[13px] font-bold text-slate-500 mb-1">入住晚數</label>
+                <input type="number" id="stayNights" value="1" min="1" inputmode="numeric" class="w-full border rounded-lg px-3 py-2.5 text-base">
+            </div>
+        </div>
+        <div id="checkoutInfo" class="text-[13px] text-slate-400"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+        <div class="flex items-center justify-between">
+            <h2 class="font-bold text-base text-slate-700">② 房號</h2>
+            <button id="btnSample" class="text-[13px] text-indigo-600 underline">填入範例</button>
+        </div>
+        <textarea id="roomInput" class="w-full h-28 border rounded-lg p-3 text-base" placeholder="可用 / . , 、 空白或換行分隔，例：&#10;801/802/803 (二小床)&#10;A804 (一大床)&#10;ABC901.ABC902"></textarea>
+        <div class="text-[13px] text-slate-400">中文會自動忽略，只保留英數（如 A101、101、ABC101）；房型寫在括號內（一大床／二小床／三人房），沒標註預設二小床；會自動拆成一行一房。</div>
+        <div id="roomList" class="hidden"></div>
+        <details class="text-sm">
+            <summary class="cursor-pointer text-slate-500 py-1">進階：棟別／樓層設定</summary>
+            <div class="grid grid-cols-2 gap-3 pt-2">
+                <div>
+                    <label class="block font-bold mb-1">棟別位數</label>
+                    <input type="number" id="blockDigits" value="0" min="0" inputmode="numeric" class="w-full border rounded-lg px-3 py-2 text-base">
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">樓層位數</label>
+                    <input type="number" id="floorDigits" value="0" min="0" inputmode="numeric" class="w-full border rounded-lg px-3 py-2 text-base">
+                </div>
+            </div>
+            <div class="text-[13px] text-slate-400 pt-1">沒有棟別（棟別位數 0）：樓層位數 0＝自動判斷（去掉末 2 碼，例：1501 → 15 樓、801 → 8 樓）。<br>有棟別（例：棟別位數 1）：第 1 碼為棟、第 2 碼為樓，例：2105 → 2 棟 1 樓；樓層是兩碼時請把樓層位數設為 2。調整後樓層會立即更新。</div>
+        </details>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+        <h2 class="font-bold text-base text-slate-700">③ 旅客名單</h2>
+        <textarea id="guestInput" class="w-full h-32 border rounded-lg p-3 text-base" placeholder="每行一位；同房／同團的人放在一起，不同組之間空一行。&#10;&#10;例：&#10;王大明&#10;李小美&#10;&#10;張雅婷 (一大床)"></textarea>
+        <div class="text-[13px] text-slate-400">姓名後可加 (一大床)／(三人房) 指定房型。</div>
+    </div>
+
+    <div id="liveInfo" class="bg-white rounded-2xl shadow-sm p-4 text-sm space-y-2"></div>
+
+    <button id="btnStart" class="w-full bg-indigo-600 active:bg-indigo-700 text-white py-3.5 rounded-xl text-[17px] font-bold shadow">開始排房 →</button>
+    <div class="text-center"><div id="appVer" class="text-[12px] text-slate-300"></div><button id="btnReset" class="text-[13px] text-slate-400 underline py-2">清除所有資料</button>
+    <a href="/logout" class="text-[13px] text-slate-400 underline px-3 py-2">登出</a></div>
+</section>
+
+<!-- ============ 步驟 2：排房 ============ -->
+<section id="step2" class="hidden space-y-3">
+    <div class="grid grid-cols-2 gap-2">
+        <button id="btnAuto" class="bg-emerald-600 active:bg-emerald-700 text-white py-3 rounded-xl text-base font-bold">🪄 自動匹配</button>
+        <button id="btnRearrange" class="bg-indigo-600 active:bg-indigo-700 text-white py-3 rounded-xl text-base font-bold">🔁 一鍵重排</button>
+        <button id="btnUndo" class="bg-white border text-slate-700 py-3 rounded-xl text-base font-bold">↩ 復原</button>
+        <button id="btnClear" class="bg-white border text-red-600 py-3 rounded-xl text-base font-bold">🧹 清除排房</button>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4">
+        <h2 class="font-bold text-base text-slate-700 mb-2">📊 小計（即時更新）</h2>
+        <div id="summaryBox2" class="space-y-2"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-3">
+        <div class="flex items-center justify-between mb-2">
+            <h2 class="font-bold text-base text-slate-700">👥 待排旅客 <span id="pendCount" class="text-slate-400 font-normal"></span></h2>
+        </div>
+        <div id="pendingGuests" class="space-y-2 max-h-60 overflow-y-auto"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-3 space-y-3">
+        <h2 class="font-bold text-base text-slate-700">🛏 房間分佈</h2>
+        <div class="flex flex-wrap items-center gap-2">
+            <div id="filterBar" class="flex gap-1.5"></div>
+            <button id="btnHideType" class="text-[13px] px-3 py-1.5 rounded-full border bg-white text-slate-700 font-bold"></button>
+        </div>
+        <div class="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-slate-500">
+            <span><i class="inline-block w-2.5 h-2.5 rounded-sm align-middle bg-white border border-slate-300"></i> 空房</span>
+            <span><i class="inline-block w-2.5 h-2.5 rounded-sm align-middle bg-blue-100 border border-blue-400"></i> 已排</span>
+            <span><i class="inline-block w-2.5 h-2.5 rounded-sm align-middle bg-green-50 border border-dashed border-green-500"></i> 可配所選旅客</span>
+        </div>
+        <div id="roomGrid" class="space-y-4"></div>
+    </div>
+</section>
+
+<!-- ============ 步驟 3：輸出 ============ -->
+<section id="step3" class="hidden space-y-3">
+    <div class="bg-white rounded-2xl shadow-sm p-3 space-y-3">
+        <h2 class="font-bold text-base text-slate-700">🖼 排房表預覽</h2>
+        <div id="previewEmpty" class="text-center text-sm text-slate-400 py-10">還沒有已排房間，請先回到「排房」步驟。</div>
+        <div id="previewWrap" class="hidden">
+            <img id="previewImg" alt="排房表預覽" class="w-full rounded-lg border bg-white">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+            <button id="btnDownload" class="bg-indigo-600 active:bg-indigo-700 text-white py-3 rounded-xl text-base font-bold">⬇ 下載 PNG</button>
+            <button id="btnShare" class="bg-emerald-600 active:bg-emerald-700 text-white py-3 rounded-xl text-base font-bold">📲 分享圖片</button>
+        </div>
+        <div class="text-[12px] text-slate-400 text-center">無法下載時，可長按圖片選擇「儲存圖片」</div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+        <h2 class="font-bold text-base text-slate-700">⚙ 輸出選項</h2>
+        <label class="flex items-center gap-2 text-base"><input type="checkbox" id="optHideType" class="w-5 h-5"> 隱藏房型（畫面與輸出圖不顯示房型）</label>
+        <label class="flex items-center gap-2 text-base"><input type="checkbox" id="optGroup" class="w-5 h-5" checked> 顯示組別（輸出圖加「第N組」標籤與色條）</label>
+        <label class="flex items-center gap-2 text-base"><input type="checkbox" id="optMask" class="w-4 h-4"> 個資保護（姓名中間以 ⭕ 遮蔽）</label>
+        <label class="flex items-center gap-2 text-base"><input type="checkbox" id="optVacant" class="w-4 h-4"> 同時列出空房</label>
+        <label class="flex items-center gap-2 text-base"><input type="checkbox" id="optNote" class="w-4 h-4" checked> 附上備註與叮嚀</label>
+        <label class="block text-[13px] font-bold text-slate-500 pt-1">備註與叮嚀</label>
+        <textarea id="noteInput" class="w-full h-32 border rounded-lg p-3 text-sm"></textarea>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+            <button id="btnCopy" class="bg-blue-600 active:bg-blue-700 text-white py-2.5 rounded-xl text-sm font-bold">📋 複製文字</button>
+            <button id="btnCopyMask" class="bg-purple-600 active:bg-purple-700 text-white py-2.5 rounded-xl text-sm font-bold">🔒 個資保護複製</button>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+        <h2 class="font-bold text-base text-slate-700">🗂 分組輸出（每組一張 PNG）</h2>
+        <div class="text-sm text-slate-500">依旅客名單的組別，各組分別產生一張排房表，只含該組的房間與小計；會套用上方的「個資保護」「備註」「隱藏房型」設定。</div>
+        <button id="btnGroupBuild" class="w-full bg-indigo-600 active:bg-indigo-700 text-white py-3 rounded-xl text-base font-bold">產生各組 PNG</button>
+        <div id="groupExportList" class="space-y-2"></div>
+        <button id="btnGroupAll" class="hidden w-full bg-emerald-600 active:bg-emerald-700 text-white py-3 rounded-xl text-base font-bold">⬇ 全部儲存</button>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4">
+        <h2 class="font-bold text-base text-slate-700 mb-2">📊 小計</h2>
+        <div id="summaryBox" class="space-y-2"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4">
+        <div class="flex items-center justify-between mb-2">
+            <h2 class="font-bold text-base text-slate-700">✅ 已排清單 <span id="asgCount" class="text-slate-400 font-normal"></span></h2>
+            <button id="btnUndo2" class="text-sm text-slate-600 border rounded-lg px-2.5 py-1">↩ 復原</button>
+        </div>
+        <div id="assignedList" class="space-y-1"></div>
+    </div>
+</section>
+
+
+<!-- ============ 步驟 4：抽籤 ============ -->
+<section id="step4" class="hidden space-y-3">
+
+  <!-- 設定 -->
+  <div id="lotSetup" class="space-y-3">
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+      <h2 class="font-bold text-base text-slate-700">① 待排名單（抽籤專用，獨立輸入）</h2>
+      <textarea id="lotList" class="w-full h-32 border rounded-lg p-3 text-base" placeholder="每行一間房，例：&#10;801 張三、李四&#10;802 王五&#10;803&#10;804/805/806"></textarea>
+      <div class="text-sm text-slate-400">每行「房號 住客」；只有房號、或只有姓名也可以；一行可放多個房號（用 / 或逗號分隔）。這裡不使用前面「資料」「排房」的內容。</div>
+      <div id="lotListInfo" class="text-sm font-bold text-slate-600"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+      <h2 class="font-bold text-base text-slate-700">② 待抽項目與數量</h2>
+      <textarea id="lotItems" class="w-full h-24 border rounded-lg p-3 text-base" placeholder="例：升等私湯房*3，標準房*7"></textarea>
+      <div class="text-sm text-slate-400">用逗號、頓號或換行分隔；格式「名稱*數量」，沒寫數量視為 1。項目名稱可自訂，數量合計需等於房號數。</div>
+      <div id="lotItemChips" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-bold text-base text-slate-700">③ 待排房號・人工排房</h2>
+        <button id="btnLotManualClear" class="shrink-0 text-sm text-slate-500 underline">清除人工排房</button>
+      </div>
+      <div class="text-sm text-slate-400">先點選下方項目，再點要直接指定的房號；沒有指定的房號（顯示「待抽」）完成後會進入抽籤。再點一次已指定的房號可取消。全都要抽籤的話，不用指定，直接按下方完成。</div>
+      <div id="lotPalette" class="flex flex-wrap gap-2"></div>
+      <div id="lotRoomGrid" class="grid grid-cols-3 gap-2"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+      <div id="lotCheck" class="text-base space-y-1"></div>
+      <button id="btnLotStart" class="w-full bg-indigo-600 active:bg-indigo-700 text-white py-3.5 rounded-xl text-lg font-bold shadow">✅ 人工排房完成</button>
+    </div>
+  </div>
+
+  <!-- 抽籤 -->
+  <div id="lotDraw" class="hidden space-y-3">
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-base text-slate-700">🎲 抽籤進度</h2>
+        <span id="lotProg" class="font-bold text-indigo-700"></span>
+      </div>
+      <div class="h-2 bg-slate-100 rounded-full"><div id="lotProgBar" class="h-2 bg-indigo-500 rounded-full transition-all" style="width:0%"></div></div>
+      <div id="lotRemain" class="flex flex-wrap gap-2 pt-1"></div>
+    </div>
+
+    <details id="lotFixedBox" class="hidden bg-white rounded-2xl shadow-sm p-4">
+      <summary class="font-bold text-base text-slate-700 cursor-pointer">人工排房結果（免抽）</summary>
+      <div id="lotFixedList" class="space-y-1.5 mt-2"></div>
+    </details>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-2">
+      <h2 class="font-bold text-base text-slate-700">選擇抽籤名單</h2>
+      <div id="lotPending" class="flex flex-wrap gap-2 max-h-48 overflow-y-auto"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-4 text-center space-y-4">
+      <div id="lotWho" class="text-lg font-bold text-slate-700"></div>
+      <button id="btnLotDraw" class="mx-auto flex items-center justify-center w-44 h-44 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-3xl font-bold shadow-xl active:scale-95 transition-transform">抽籤</button>
+      <button id="btnLotFinish" class="hidden w-full bg-emerald-600 active:bg-emerald-700 text-white py-3.5 rounded-xl text-lg font-bold">✅ 全部抽完，查看總表</button>
+      <div id="lotDisplay" class="rounded-2xl border-2 border-dashed border-slate-200 min-h-[140px] flex flex-col items-center justify-center p-3"></div>
+      <button id="btnLotProof" class="hidden w-full bg-emerald-600 active:bg-emerald-700 text-white py-3 rounded-xl text-base font-bold">📸 截圖存證（儲存本次結果圖）</button>
+    </div>
+    <button id="btnLotRedraw" class="hidden w-full bg-white border-2 border-indigo-300 text-indigo-700 py-3 rounded-xl text-base font-bold">🔄 全部重抽</button>
+    <div class="text-center"><button id="btnLotReset" class="text-sm text-slate-400 underline py-2">重新設定抽籤（清除已抽結果）</button></div>
+  </div>
+
+  <!-- 完成 -->
+  <div id="lotDone" class="hidden space-y-3">
+    <div class="bg-white rounded-2xl shadow-sm p-4 space-y-3">
+      <h2 class="font-bold text-lg text-emerald-700">🎉 全部抽完</h2>
+      <label class="flex items-center gap-2 text-base"><input type="checkbox" id="lotMask" class="w-5 h-5"> 個資保護（姓名中間以 ⭕ 遮蔽）</label>
+      <img id="lotJpgImg" alt="排房表" class="w-full rounded-lg border bg-white hidden">
+      <div class="grid grid-cols-1 gap-2">
+        <button id="btnLotJpg" class="bg-indigo-600 active:bg-indigo-700 text-white py-3 rounded-xl text-base font-bold">⬇ 下載排房表 PNG</button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnLotCopy" class="bg-blue-600 active:bg-blue-700 text-white py-3 rounded-xl text-base font-bold">📋 複製文字</button>
+          <button id="btnLotTxt" class="bg-slate-700 active:bg-slate-800 text-white py-3 rounded-xl text-base font-bold">⬇ 文字檔</button>
+        </div>
+      </div>
+    </div>
+    <button id="btnLotRedraw2" class="w-full bg-white border-2 border-indigo-300 text-indigo-700 py-3 rounded-xl text-base font-bold">🔄 全部重抽</button>
+    <div class="text-center"><button id="btnLotReset2" class="text-sm text-slate-400 underline py-2">重新設定抽籤（清除已抽結果）</button></div>
+  </div>
+
+  <!-- 抽籤紀錄 -->
+  <div id="lotLogCard" class="hidden bg-white rounded-2xl shadow-sm p-4">
+    <h2 id="lotLogTitle" class="font-bold text-base text-slate-700 mb-2">📜 已抽結果</h2>
+    <div id="lotLog" class="space-y-1.5"></div>
+  </div>
+</section>
+
+</main>
+
+<!-- ============ 底部導覽 ============ -->
+<nav id="tabs" class="fixed bottom-0 inset-x-0 z-40 bg-white border-t shadow-[0_-2px_8px_rgba(0,0,0,.06)]">
+    <div class="max-w-xl mx-auto grid grid-cols-4">
+        <button data-step="1" class="tab py-2.5 text-center"><div class="text-xl leading-none">📝</div><div class="text-[13px] mt-1 font-bold">資料</div></button>
+        <button data-step="2" class="tab py-2.5 text-center relative"><div class="text-xl leading-none">🛏</div><div class="text-[13px] mt-1 font-bold">排房 <span id="badge2" class="font-normal"></span></div></button>
+        <button data-step="3" class="tab py-2.5 text-center relative"><div class="text-xl leading-none">📤</div><div class="text-[13px] mt-1 font-bold">輸出 <span id="badge3" class="font-normal"></span></div></button>
+        <button data-step="4" class="tab py-2.5 text-center relative"><div class="text-xl leading-none">🎲</div><div class="text-[13px] mt-1 font-bold">抽籤 <span id="badge4" class="font-normal"></span></div></button>
+    </div>
+</nav>
+
+<!-- ============ 對話框 ============ -->
+<div id="dlg" class="hidden fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3">
+    <div class="sheet bg-white w-full max-w-sm rounded-2xl p-4 space-y-3" style="margin-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px))">
+        <div id="dlgTitle" class="font-bold text-lg"></div>
+        <div id="dlgMsg" class="text-base text-slate-600"></div>
+        <div id="dlgBtns" class="space-y-2"></div>
+    </div>
+</div>
+
+<div id="toast" class="fixed left-1/2 bottom-24 -translate-x-1/2 translate-y-4 opacity-0 pointer-events-none z-[60] bg-slate-900 text-white text-sm px-4 py-2 rounded-full shadow-lg max-w-[90%] text-center"></div>
+
+<script>
+/* ===================== 狀態 ===================== */
+var guestGroups = [];   // [{gid, members:[{id,name,type,gid}]}]
+var rooms = [];         // [{id,num,type,floor,status,assignedName}]
+var assigned = [];      // [{id,roomId,room,name,type,gid,guestId}]
+var selectedGuest = null;
+var APP_VERSION = '1.0.0';   // 每次更新請同步調整（並調高 android 的 versionCode）
+var hideType = false;   // 隱藏房型（畫面與輸出）
+var swapSource = null;   // 對調模式：被選為來源的房間 id
+var uid = 0;
+var currentStep = 1;
+var roomFilter = 'all';
+var loadedSig = '';
+var undoStack = [];
+var STORE_KEY = 'smartRoomScheduler_v2';
+var FONT = '"PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC",sans-serif';
+
+var TYPE_COLOR = {
+    "二小床": { bg: "#dbeafe", fg: "#1d4ed8" },
+    "一大床": { bg: "#fce7f3", fg: "#be185d" },
+    "三人房": { bg: "#fef3c7", fg: "#b45309" }
+};
+var TYPES = ["二小床", "一大床", "三人房"];
+var GROUP_COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"];
+
+var SAMPLE_ROOMS = "801/802/803/804 (二小床)\n805.806 (一大床)\n807 (三人房)\n901 902 903 904\n905 (一大床)";
+var SAMPLE_GUESTS = "王大明\n李小美\n\n陳志豪\n林淑芬\n\n張雅婷 (一大床)\n\n黃建國\n吳美玲\n郭小龍 (三人房)\n\n周怡君\n鄭家豪";
+
+/* ===================== 工具 ===================== */
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+function numSort(a, b) { return a.localeCompare(b, undefined, { numeric: true }); }
+function groupColor(gid) { return GROUP_COLORS[gid % GROUP_COLORS.length]; }
+function nextId() { uid += 1; return uid; }
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function fmtDate(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function debounce(fn, ms) { var t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
+
+function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.style.opacity = '1';
+    t.style.transform = 'translate(-50%, 0)';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () {
+        t.style.opacity = '0';
+        t.style.transform = 'translate(-50%, 16px)';
+    }, 2200);
+}
+
+/* 自訂對話框：回傳被按下按鈕的 key，點背景為 'cancel' */
+function ask(opts) {
+    return new Promise(function (resolve) {
+        var el = $('dlg');
+        $('dlgTitle').textContent = opts.title || '';
+        $('dlgMsg').innerHTML = opts.msg || '';
+        $('dlgBtns').innerHTML = opts.buttons.map(function (b) {
+            return '<button data-k="' + b.key + '" class="w-full py-3 rounded-xl text-base font-bold ' + (b.cls || 'bg-slate-100 text-slate-700') + '">' + esc(b.label) + '</button>';
+        }).join('');
+        function done(k) { el.classList.add('hidden'); el.onclick = null; $('dlgBtns').onclick = null; resolve(k); }
+        $('dlgBtns').onclick = function (e) { var b = e.target.closest('button'); if (b) done(b.getAttribute('data-k')); };
+        el.onclick = function (e) { if (e.target === el) done('cancel'); };
+        el.classList.remove('hidden');
+    });
+}
+var BTN_PRIMARY = 'bg-indigo-600 text-white', BTN_DANGER = 'bg-red-600 text-white';
+
+function getRoomType(text) {
+    if (text.includes("一大床")) return "一大床";
+    if (text.includes("三人房")) return "三人房";
+    return "二小床";
+}
+// 去掉姓名後方「(一大床)」之類標註（房型已獨立顯示）
+function cleanName(name) {
+    var s = name.replace(/[\(（][^)）]*(一大床|三人房|二小床)[^)）]*[\)）]/g, '').trim();
+    return s || name.trim();
+}
+function maskName(name) {
+    if (!name) return "";
+    name = name.trim();
+    if (name.length <= 1) return name;
+    if (name.length === 2) return name[0] + "⭕";
+    if (name.length === 3) return name[0] + "⭕" + name[2];
+    return name[0] + "⭕".repeat(name.length - 2) + name[name.length - 1];
+}
+/* 人數以分隔符號計算：張三＝1 人；張三、李四＝2 人；張三、李四、王五＝3 人 */
+var PERSON_SPLIT = /[、，,;；\/／&＆+]+/;
+function splitPeople(name) {
+    return cleanName(name).split(PERSON_SPLIT).map(function (x) { return x.trim(); }).filter(Boolean);
+}
+function countPeople(name) { return Math.max(1, splitPeople(name).length); }
+function maskPeople(name) {
+    var p = splitPeople(name);
+    return p.length ? p.map(maskName).join('、') : maskName(name);
+}
+function countPendingPeople() {
+    var n = 0;
+    guestGroups.forEach(function (g) { g.members.forEach(function (m) { n += countPeople(m.name); }); });
+    return n;
+}
+/* 各組小計與總計（只計已排入房間者） */
+function buildSummary(onlyGid) {
+    var map = {}, rooms = 0, people = 0;
+    assigned.forEach(function (a) {
+        if (onlyGid != null && a.gid !== onlyGid) return;
+        var g = map[a.gid] || (map[a.gid] = { gid: a.gid, rooms: 0, people: 0 });
+        var n = countPeople(a.name);
+        g.rooms++; g.people += n; rooms++; people += n;
+    });
+    var groups = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.gid - b.gid; });
+    return { groups: groups, rooms: rooms, people: people };
+}
+function summaryText() {
+    var sm = buildSummary();
+    var lines = [];
+    if (sm.groups.length > 1) sm.groups.forEach(function (g) { lines.push("第" + (g.gid + 1) + "組：" + g.rooms + " 間房 共 " + g.people + " 人"); });
+    lines.push("總共 " + sm.rooms + " 間房 共 " + sm.people + " 人");
+    return lines.join('\n');
+}
+function tchip(type, small) { return hideType ? '' : typeChip(type, small); }
+function typeChip(type, small) {
+    var c = TYPE_COLOR[type] || TYPE_COLOR["二小床"];
+    return '<span class="inline-block rounded-full font-bold ' + (small ? 'text-[12px] px-1.5 py-px' : 'text-[13px] px-2 py-0.5') + '" style="background:' + c.bg + ';color:' + c.fg + '">' + type + '</span>';
+}
+
+function getTripInfo() {
+    var hotel = $('hotelName').value.trim() || "飯店";
+    var date = $('checkInDate').value;
+    var nights = parseInt($('stayNights').value) || 1;
+    var out = '';
+    if (date) {
+        var d = new Date(date + 'T00:00:00');
+        if (!isNaN(d)) { d.setDate(d.getDate() + nights); out = fmtDate(d); }
+    }
+    return { hotel: hotel, date: date, nights: nights, checkout: out };
+}
+
+/* ===================== 解析 ===================== */
+// 房號：支援 / ／ \ . ． 。 , ， 、 ; ； | 空白 換行 分隔；中文一律忽略，只保留英數（A101、101、ABC101）
+// 房型寫在括號內或緊接房號，括號在同行最後時套用到前面尚未標註的房間
+function parseRoomText(text) {
+    var out = [], ignored = 0, KW = /(一大床|二小床|三人房)/;
+    String(text).split(/\r?\n/).forEach(function (line) {
+        var re = /([(（][^)）]*[)）])|([^\s\/／\\.．。,，、;；|｜()（）]+)/g, m, pending = [];
+        while ((m = re.exec(line))) {
+            if (m[1]) {
+                var k1 = m[1].match(KW), ann = k1 ? k1[1] : '';
+                if (ann) pending.forEach(function (r) { r.ann = ann; });
+                pending = [];
+            } else {
+                var tok = m[2], kw = tok.match(KW), num = tok.replace(/[^A-Za-z0-9]/g, '');
+                if (num) {
+                    var r = { num: num, ann: kw ? kw[1] : '' };
+                    out.push(r);
+                    if (!kw) pending.push(r);
+                } else if (kw) {
+                    pending.forEach(function (r) { r.ann = kw[1]; });
+                    pending = [];
+                } else { ignored++; }
+            }
+        }
+    });
+    var res = out.map(function (r) { r.type = getRoomType(r.ann); return r; });
+    res.ignored = ignored;
+    return res;
+}
+function dedupeRooms(list) {
+    var seen = {}, res = [], dup = 0;
+    list.forEach(function (r) { if (seen[r.num]) dup++; else { seen[r.num] = 1; res.push(r); } });
+    return { list: res, dup: dup, ignored: list.ignored || 0 };
+}
+function sortedAssigned() {
+    return assigned.slice().sort(function (a, b) { return numSort(a.room, b.room); });
+}
+function roomsToText(list) {
+    return list.map(function (r) { return r.ann ? r.num + " (" + r.ann + ")" : r.num; }).join('\n');
+}
+// 旅客：空行分組，一行一位
+function parseGuestText(text) {
+    return String(text).split(/\r?\n\s*\r?\n/).map(function (g) {
+        return g.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    }).filter(function (g) { return g.length; });
+}
+function floorOf(num, bD, fD) {
+    // 有棟別位數：前 bD 碼為棟，接著的碼為樓（樓層位數 0 時取 1 碼，例：2105 → 2 棟 1 樓）
+    if (bD > 0) {
+        var fl = fD > 0 ? fD : 1;
+        if (num.length < bD + fl) return "未分類";
+        return num.substring(0, bD) + " 棟 " + num.substring(bD, bD + fl) + " 樓";
+    }
+    // 無棟別：固定位數，或自動判斷（去掉末 2 碼，例：1501 → 15 樓）
+    if (fD > 0) return num.length > fD ? num.substring(0, fD) + " 樓" : "未分類";
+    var m = num.match(/^(\D*)(\d+)$/);
+    if (m && m[2].length >= 3) {
+        var f = m[2].slice(0, -2).replace(/^0+/, '') || '0';
+        return m[1] + f + " 樓";
+    }
+    return "未分類";
+}
+
+/* ===================== 存檔 / 還原 ===================== */
+function saveState() {
+    try {
+        localStorage.setItem(STORE_KEY, JSON.stringify({
+            hotel: $('hotelName').value, date: $('checkInDate').value, nights: $('stayNights').value,
+            bD: $('blockDigits').value, fD: $('floorDigits').value,
+            roomInput: $('roomInput').value, guestInput: $('guestInput').value, note: $('noteInput').value,
+            hideType: hideType, optGroup: $('optGroup').checked, optMask: $('optMask').checked, optVacant: $('optVacant').checked, optNote: $('optNote').checked,
+            lot: lot, ver: 4, guestGroups: guestGroups, rooms: rooms, assigned: assigned, uid: uid, step: currentStep, loadedSig: loadedSig
+        }));
+    } catch (e) { /* 無法存檔時略過 */ }
+}
+function restoreState() {
+    try {
+        var raw = localStorage.getItem(STORE_KEY);
+        if (!raw) return false;
+        var d = JSON.parse(raw);
+        $('hotelName').value = d.hotel || '';
+        if (d.date) $('checkInDate').value = d.date;
+        $('stayNights').value = d.nights || 1;
+        $('blockDigits').value = d.bD || 0;
+        var oldVer = !(d.ver >= 3);   // 舊版預設「樓層位數=1」會把 1501 判成 1 樓，改回自動判斷
+        $('floorDigits').value = (oldVer || d.fD === undefined || d.fD === '') ? 0 : d.fD;
+        $('roomInput').value = d.roomInput || '';
+        $('guestInput').value = d.guestInput || '';
+        if (d.note != null) $('noteInput').value = d.note;
+        hideType = !!d.hideType;
+        $('optGroup').checked = d.optGroup !== false;
+        $('optMask').checked = !!d.optMask;
+        $('optVacant').checked = !!d.optVacant;
+        $('optNote').checked = d.optNote !== false;
+        lot = Object.assign(newLot(), d.lot || {});
+        normalizeLotIds();
+        guestGroups = d.guestGroups || [];
+        rooms = d.rooms || [];
+        assigned = d.assigned || [];
+        uid = d.uid || 0;
+        loadedSig = (d.ver >= 4) ? (d.loadedSig || '') : (rooms.length ? listsSig() : '');   // 舊版存檔：視為已載入
+        currentStep = ((rooms.length || d.step === 4) ? d.step : 1) || 1;
+        if (oldVer && rooms.length) applyFloorSettings(true);
+        return true;
+    } catch (e) { return false; }
+}
+
+/* ===================== 復原 ===================== */
+function snap() {
+    undoStack.push(JSON.stringify({ guestGroups: guestGroups, rooms: rooms, assigned: assigned, uid: uid }));
+    if (undoStack.length > 40) undoStack.shift();
+}
+function undo() {
+    if (!undoStack.length) return toast("沒有可復原的動作");
+    var d = JSON.parse(undoStack.pop());
+    guestGroups = d.guestGroups; rooms = d.rooms; assigned = d.assigned; uid = d.uid;
+    swapSource = null;
+    selectedGuest = firstGuest();
+    commit();
+    toast("已復原上一步");
+}
+function commit() { renderAll(); saveState(); }
+
+/* ===================== 步驟切換 ===================== */
+function goStep(n) {
+    swapSource = null;
+    if ((n === 2 || n === 3) && rooms.length === 0) { toast("請先輸入資料並按「開始排房」"); n = 1; }
+    currentStep = n;
+    [1, 2, 3, 4].forEach(function (i) { $('step' + i).classList.toggle('hidden', i !== n); });
+    document.querySelectorAll('.tab').forEach(function (b) {
+        var on = Number(b.getAttribute('data-step')) === n;
+        b.classList.toggle('text-indigo-700', on);
+        b.classList.toggle('bg-indigo-50', on);
+        b.classList.toggle('text-slate-400', !on);
+    });
+    renderAll();
+    if (n === 1) updateLive();
+    window.scrollTo(0, 0);
+    saveState();
+}
+
+/* ===================== 步驟 1：資料 ===================== */
+function updateLive() {
+    var rp = parseRoomText($('roomInput').value);
+    var dd = dedupeRooms(rp);
+    var gp = parseGuestText($('guestInput').value);
+    var guests = [];
+    gp.forEach(function (g) { g.forEach(function (n) { guests.push(n); }); });
+
+    var t = getTripInfo();
+    $('checkoutInfo').textContent = t.checkout ? ("退房日期：" + t.checkout) : "";
+
+    var have = {}, need = {};
+    TYPES.forEach(function (k) { have[k] = 0; need[k] = 0; });
+    dd.list.forEach(function (r) { have[r.type]++; });
+    guests.forEach(function (n) { need[getRoomType(n)]++; });
+
+    var html = '<div class="flex flex-wrap gap-2">' +
+        '<span class="bg-slate-100 rounded-full px-3 py-1 font-bold">🛏 房間 ' + dd.list.length + ' 間</span>' +
+        '<span class="bg-slate-100 rounded-full px-3 py-1 font-bold">👥 共 ' + guests.reduce(function (n, g) { return n + countPeople(g); }, 0) + ' 人 / ' + guests.length + ' 間房 / ' + gp.length + ' 組</span></div>';
+
+    var rows = TYPES.filter(function (k) { return have[k] || need[k]; }).map(function (k) {
+        var bad = need[k] > have[k];
+        return '<div class="flex items-center justify-between ' + (bad ? 'text-red-600' : 'text-slate-600') + '">' +
+            '<span>' + typeChip(k, true) + '</span><span>房 ' + have[k] + '　需求 ' + need[k] + (bad ? '　⚠ 房間不足' : '　✓') + '</span></div>';
+    });
+    if (rows.length) html += '<div class="space-y-1 pt-1">' + rows.join('') + '</div>';
+    if (dd.ignored) html += '<div class="text-slate-400">已忽略 ' + dd.ignored + ' 段純中文內容（房號只保留英數）。</div>';
+    if (dd.dup) html += '<div class="text-amber-600">⚠ 有 ' + dd.dup + ' 筆重複房號，開始排房時會自動略過。</div>';
+    if (guests.length > dd.list.length && dd.list.length) html += '<div class="text-amber-600">⚠ 旅客人數多於房間數。</div>';
+    if (gp.length) {
+        html += '<div class="pt-1"><div class="text-[13px] font-bold text-slate-500 mb-1">解析後旅客（點 ❌ 可刪除）</div><div class="space-y-1.5 max-h-52 overflow-y-auto">' +
+            gp.map(function (g, gi) {
+                return '<div class="flex flex-wrap gap-1.5 rounded-lg border-l-4 pl-2 py-1 bg-slate-50" style="border-color:' + groupColor(gi) + '">' + g.map(function (n, ii) {
+                    return '<span class="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg border bg-white text-sm">' + esc(n) +
+                        '<button data-del-g="' + gi + '" data-del-i="' + ii + '" class="text-[12px] leading-none px-1 py-0.5" aria-label="刪除旅客">❌</button></span>';
+                }).join('') + '</div>';
+            }).join('') + '</div></div>';
+    }
+    if (!dd.list.length && !guests.length) html = '<div class="text-slate-400">貼上房號與旅客名單後，這裡會即時顯示統計與房型檢查。</div>';
+    renderRoomList(dd.list);
+    var dirtyNow = rooms.length > 0 && isDirty();
+    $('btnStart').textContent = dirtyNow ? "套用新名單並重新排房 →" : (rooms.length ? "回到排房 →" : "開始排房 →");
+    if (html === updateLive._last) return;   // 內容沒變就不重繪，避免點擊 ❌ 時被打斷
+    updateLive._last = html;
+    $('liveInfo').innerHTML = html;
+}
+
+/* 目前輸入框的資料簽章（房號＋旅客，標準化後）。與已載入的簽章不同＝輸入了新名單但還沒載入 */
+function listsSig() {
+    var dd = dedupeRooms(parseRoomText($('roomInput').value));
+    var gp = parseGuestText($('guestInput').value);
+    return roomsToText(dd.list) + '\u0001' + gp.map(function (g) { return g.join('\n'); }).join('\n\n');
+}
+function isDirty() { return listsSig() !== loadedSig; }
+
+function renderRoomList(list) {
+    var el = $('roomList');
+    var html = '';
+    if (list.length) {
+        var items = list.map(function (r, i) { return { r: r, i: i }; })
+            .sort(function (x, y) { return numSort(x.r.num, y.r.num); });
+        html = '<div class="rounded-xl border bg-slate-50 p-2.5">' +
+            '<div class="flex items-center justify-between mb-2"><span class="text-sm font-bold text-slate-600">📋 待排房號列表</span>' +
+            '<span class="text-[13px] text-slate-400">共 ' + list.length + ' 間 · 點右上角 ❌ 刪除</span></div>' +
+            '<div class="flex flex-wrap gap-x-2.5 gap-y-3 pt-1.5 pr-1 max-h-56 overflow-y-auto">' +
+            items.map(function (it) {
+                return '<div class="relative bg-white border rounded-lg pl-2.5 pr-3 py-1.5 min-w-[72px]">' +
+                    '<div class="font-bold text-base leading-tight">' + esc(it.r.num) + '</div>' +
+                    '<div class="mt-0.5">' + typeChip(it.r.type, true) + '</div>' +
+                    '<button data-del-room="' + it.i + '" aria-label="刪除房號 ' + esc(it.r.num) + '" ' +
+                    'class="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-white border border-red-300 shadow text-[12px] leading-none flex items-center justify-center">❌</button></div>';
+            }).join('') + '</div></div>';
+    }
+    if (html === renderRoomList._last) return;
+    renderRoomList._last = html;
+    el.innerHTML = html;
+    el.classList.toggle('hidden', !html);
+}
+function deleteParsedRoom(i) {
+    var dd = dedupeRooms(parseRoomText($('roomInput').value));
+    dd.list.splice(i, 1);
+    $('roomInput').value = roomsToText(dd.list);
+    updateLive(); saveState();
+}
+function deleteParsedGuest(gi, ii) {
+    var gp = parseGuestText($('guestInput').value);
+    if (!gp[gi]) return;
+    gp[gi].splice(ii, 1);
+    $('guestInput').value = gp.filter(function (g) { return g.length; }).map(function (g) { return g.join('\n'); }).join('\n\n');
+    updateLive(); saveState();
+}
+
+/* 依「棟別／樓層位數」重新計算已載入房間的樓層（不影響排房結果） */
+function applyFloorSettings(silent) {
+    if (!rooms.length) return;
+    var bD = parseInt($('blockDigits').value) || 0;
+    var fD = parseInt($('floorDigits').value) || 0;
+    rooms.forEach(function (r) { r.floor = floorOf(r.num, bD, fD); });
+    if (!silent) { renderAll(); saveState(); }
+}
+
+function normalizeRoomInput() {
+    var dd = dedupeRooms(parseRoomText($('roomInput').value));
+    if (dd.list.length) $('roomInput').value = roomsToText(dd.list);
+}
+
+async function startLoad() {
+    var dd = dedupeRooms(parseRoomText($('roomInput').value));
+    if (!dd.list.length) return toast("請先輸入房號");
+    var gp = parseGuestText($('guestInput').value);
+    if (!gp.length) return toast("請先輸入旅客名單");
+
+    var bD = parseInt($('blockDigits').value) || 0;
+    var fD = parseInt($('floorDigits').value) || 0;
+    var sig = listsSig();
+
+    if (rooms.length && sig === loadedSig) { goStep(2); return; }   // 資料沒變，直接回到排房
+    if (assigned.length > 0) {
+        var k = await ask({
+            title: "重新載入資料？",
+            msg: "資料已變更，重新載入會<b>清除目前的排房結果</b>。",
+            buttons: [{ key: 'ok', label: '清除並重新載入', cls: BTN_DANGER }, { key: 'cancel', label: '取消' }]
+        });
+        if (k !== 'ok') return;
+    }
+
+    normalizeRoomInput();
+    uid = 0; undoStack = []; assigned = [];
+    guestGroups = gp.map(function (names, gid) {
+        return {
+            gid: gid,
+            members: names.map(function (name) { return { id: 'g' + nextId(), name: name, type: getRoomType(name), gid: gid }; })
+        };
+    });
+    rooms = dd.list.map(function (r) { return { num: r.num, type: r.type }; });
+    rooms.sort(function (a, b) { return numSort(a.num, b.num); });
+    rooms = rooms.map(function (r, idx) {
+        return { id: idx, num: r.num, type: r.type, floor: floorOf(r.num, bD, fD), status: 'vacant', assignedName: '' };
+    });
+    loadedSig = listsSig();
+    selectedGuest = firstGuest();
+    if (dd.dup) toast("已略過 " + dd.dup + " 筆重複房號");
+    goStep(2);
+}
+
+function fillSample() {
+    $('roomInput').value = SAMPLE_ROOMS;
+    $('guestInput').value = SAMPLE_GUESTS;
+    $('hotelName').value = $('hotelName').value || "示範大飯店";
+    updateLive(); saveState();
+}
+
+async function resetAll() {
+    var k = await ask({
+        title: "清除所有資料？",
+        msg: "所有輸入與排房結果都會被刪除，無法復原。",
+        buttons: [{ key: 'ok', label: '全部清除', cls: BTN_DANGER }, { key: 'cancel', label: '取消' }]
+    });
+    if (k !== 'ok') return;
+    try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+    location.reload();
+}
+
+/* ===================== 排房邏輯 ===================== */
+function countPending() {
+    return guestGroups.reduce(function (n, g) { return n + g.members.length; }, 0);
+}
+function firstGuest() {
+    for (var i = 0; i < guestGroups.length; i++) if (guestGroups[i].members.length) return guestGroups[i].members[0];
+    return null;
+}
+function pickNext(gid) {
+    var g = guestGroups.find(function (x) { return x.gid === gid; });
+    if (g && g.members.length) return g.members[0];
+    return firstGuest();
+}
+function returnGuest(item) {
+    var g = guestGroups.find(function (x) { return x.gid === item.gid; });
+    if (!g) {
+        g = { gid: item.gid, members: [] };
+        guestGroups.push(g);
+        guestGroups.sort(function (a, b) { return a.gid - b.gid; });
+    }
+    var m = { id: item.guestId || ('g' + nextId()), name: item.name, type: item.type, gid: item.gid };
+    g.members.push(m);
+    return m;
+}
+function assignGuestToRoom(guest, room) {
+    room.status = 'assigned';
+    room.assignedName = guest.name;
+    assigned.push({ id: nextId(), roomId: room.id, room: room.num, name: guest.name, type: guest.type, gid: guest.gid, guestId: guest.id });
+}
+function removeGuestFromPending(guest) {
+    guestGroups.forEach(function (g) { g.members = g.members.filter(function (m) { return m.id !== guest.id; }); });
+    guestGroups = guestGroups.filter(function (g) { return g.members.length > 0; });
+}
+function unassign(a) {
+    var r = rooms.find(function (x) { return x.id === a.roomId; });
+    if (r) { r.status = 'vacant'; r.assignedName = ''; }
+    assigned = assigned.filter(function (x) { return x.id !== a.id; });
+    return returnGuest(a);
+}
+
+function selectGuest(id) {
+    swapSource = null;
+    var found = null;
+    guestGroups.forEach(function (g) { g.members.forEach(function (m) { if (m.id === id) found = m; }); });
+    selectedGuest = (selectedGuest && found && selectedGuest.id === found.id) ? null : found;
+    renderAll();
+}
+
+function setHideType(v) {
+    hideType = !!v;
+    renderAll(); saveState();
+}
+function freeRoom(rid) {
+    var a = assigned.find(function (x) { return x.roomId === rid; });
+    if (!a) return;
+    snap(); unassign(a);
+    if (!selectedGuest) selectedGuest = firstGuest();
+    commit();
+    toast("已解除 " + a.room + "（可按「復原」還原）");
+}
+
+async function onRoomTap(rid) {
+    var room = rooms.find(function (r) { return r.id === rid; });
+    if (!room) return;
+    if (swapSource !== null) return handleSwapTap(room);
+
+    if (room.status === 'vacant') {
+        if (!selectedGuest) return toast("請先在上方選一位待排旅客");
+        if (room.type !== selectedGuest.type) {
+            var k = await ask({
+                title: "房型不符",
+                msg: "房間 <b>" + esc(room.num) + "</b> 是 " + typeChip(room.type) + "，旅客 <b>" + esc(cleanName(selectedGuest.name)) + "</b> 需要 " + typeChip(selectedGuest.type) + "。",
+                buttons: [{ key: 'ok', label: '仍要安排', cls: BTN_PRIMARY }, { key: 'cancel', label: '取消' }]
+            });
+            if (k !== 'ok') return;
+        }
+        snap();
+        var g = selectedGuest;
+        assignGuestToRoom(g, room);
+        removeGuestFromPending(g);
+        selectedGuest = pickNext(g.gid);        // 自動接著選同組下一位，加快連續排房
+        commit();
+    } else {
+        var a = assigned.find(function (x) { return x.roomId === room.id; });
+        if (!a) return;
+        var act = await ask({
+            title: "房間 " + room.num,
+            msg: "住客：<b>" + esc(cleanName(a.name)) + "</b>　" + typeChip(room.type),
+            buttons: [
+                { key: 'swap', label: '🔁 對調住客（與另一間互換）', cls: BTN_PRIMARY },
+                { key: 'move', label: '移動（改排其他房）', cls: 'bg-indigo-100 text-indigo-700' },
+                { key: 'free', label: '解除排房', cls: BTN_DANGER },
+                { key: 'cancel', label: '取消' }
+            ]
+        });
+        if (act === 'free') { snap(); unassign(a); selectedGuest = selectedGuest || firstGuest(); commit(); toast("已解除 " + room.num); }
+        else if (act === 'swap') {
+            if (assigned.length < 2 && !rooms.some(function (r) { return r.status === 'vacant'; })) return toast("沒有可對調的房間");
+            swapSource = room.id; selectedGuest = null; renderAll();
+            toast("請點選要對調的另一間房（點空房＝移過去）");
+        }
+        else if (act === 'move') { snap(); selectedGuest = unassign(a); commit(); toast("請點選新的房間"); }
+    }
+}
+
+/* 對調模式：點另一間已排房＝互換住客；點空房＝把住客移過去 */
+async function handleSwapTap(room) {
+    var src = rooms.find(function (r) { return r.id === swapSource; });
+    var a1 = assigned.find(function (x) { return x.roomId === swapSource; });
+    if (!src || !a1) { swapSource = null; return commit(); }
+    if (room.id === src.id) { swapSource = null; renderAll(); return toast("已取消對調"); }
+    var a2 = room.status === 'assigned' ? assigned.find(function (x) { return x.roomId === room.id; }) : null;
+
+    var bad = [];
+    if (a1.type !== room.type) bad.push("<b>" + esc(cleanName(a1.name)) + "</b>（需 " + a1.type + "）→ " + esc(room.num) + "（" + room.type + "）");
+    if (a2 && a2.type !== src.type) bad.push("<b>" + esc(cleanName(a2.name)) + "</b>（需 " + a2.type + "）→ " + esc(src.num) + "（" + src.type + "）");
+    if (bad.length) {
+        var k = await ask({
+            title: "房型不符",
+            msg: bad.join("<br>"),
+            buttons: [{ key: 'ok', label: '仍要' + (a2 ? '對調' : '移動'), cls: BTN_PRIMARY }, { key: 'cancel', label: '取消' }]
+        });
+        if (k !== 'ok') return;
+    }
+    snap();
+    if (a2) {
+        var n1 = src.assignedName, n2 = room.assignedName;
+        src.assignedName = n2; room.assignedName = n1;
+        a1.roomId = room.id; a1.room = room.num;
+        a2.roomId = src.id; a2.room = src.num;
+        toast("已對調 " + src.num + " ⇄ " + room.num);
+    } else {
+        src.status = 'vacant'; src.assignedName = '';
+        room.status = 'assigned'; room.assignedName = a1.name;
+        a1.roomId = room.id; a1.room = room.num;
+        toast("已移到 " + room.num);
+    }
+    swapSource = null;
+    selectedGuest = selectedGuest || firstGuest();
+    commit();
+}
+
+/* 自動匹配：逐團處理，盡量把同團旅客排在號碼相近的同房型房間 */
+function autoAssign(skipSnap, label) {
+    if (!rooms.length) return toast("請先載入資料");
+    if (!countPending()) return toast("沒有待排旅客");
+    if (skipSnap !== true) snap();
+    var count = 0;
+    guestGroups.forEach(function (g) {
+        var lastIdx = -1;
+        g.members.slice().forEach(function (m) {
+            var best = -1, bestDist = Infinity;
+            rooms.forEach(function (r, i) {
+                if (r.status !== 'vacant' || r.type !== m.type) return;
+                var d = lastIdx === -1 ? i : Math.abs(i - lastIdx);
+                if (d < bestDist) { bestDist = d; best = i; }
+            });
+            if (best !== -1) {
+                assignGuestToRoom(m, rooms[best]);
+                g.members = g.members.filter(function (x) { return x.id !== m.id; });
+                lastIdx = best; count++;
+            }
+        });
+    });
+    guestGroups = guestGroups.filter(function (g) { return g.members.length > 0; });
+    selectedGuest = firstGuest();
+    commit();
+    var left = countPending();
+    toast((label || "自動匹配完成") + "：排入 " + count + " 位" + (left ? "，剩 " + left + " 位（房型不符或無空房）" : "，全部排完 🎉"));
+}
+
+/* 清除重排：清掉所有排房，旅客回到待排（維持原本順序），可選擇接著自動重排 */
+/* 一鍵重排：清掉目前所有排房，旅客回到原本順序，立刻重新自動匹配（可按「復原」還原） */
+function rearrangeAll() {
+    if (!rooms.length) return toast("請先載入資料");
+    if (!assigned.length && !countPending()) return toast("沒有旅客可排");
+    snap();
+    assigned.slice().forEach(function (a) { unassign(a); });
+    guestGroups.forEach(function (g) {
+        g.members.sort(function (x, y) { return Number(String(x.id).slice(1)) - Number(String(y.id).slice(1)); });
+    });
+    selectedGuest = firstGuest();
+    swapSource = null;
+    autoAssign(true, "已一鍵重排");
+}
+
+/* 清除排房：全部旅客回到待排，由使用者自己重排 */
+async function clearAll() {
+    if (!assigned.length) return toast("目前沒有已排房間");
+    var k = await ask({
+        title: "清除排房？",
+        msg: "將清除目前 <b>" + assigned.length + "</b> 間的排房結果，旅客全部回到待排清單。<br><span class='text-sm text-slate-400'>之後可按「復原」還原。</span>",
+        buttons: [
+            { key: 'ok', label: '清除排房', cls: BTN_DANGER },
+            { key: 'cancel', label: '取消' }
+        ]
+    });
+    if (k !== 'ok') return;
+    snap();
+    assigned.slice().forEach(function (a) { unassign(a); });
+    guestGroups.forEach(function (g) {
+        g.members.sort(function (x, y) { return Number(String(x.id).slice(1)) - Number(String(y.id).slice(1)); });
+    });
+    selectedGuest = firstGuest();
+    swapSource = null;
+    commit(); toast("已清除，請重新排房");
+}
+
+/* ===================== 畫面渲染 ===================== */
+function renderAll() {
+    renderHeader();
+    renderSelBar();
+    renderGuests();
+    renderFilter();
+    renderRooms();
+    renderAssigned();
+    $('btnUndo').disabled = $('btnUndo2').disabled = undoStack.length === 0;
+    $('btnHideType').textContent = hideType ? '👁 顯示房型' : '🙈 隱藏房型';
+    $('btnHideType').classList.toggle('bg-indigo-600', hideType);
+    $('btnHideType').classList.toggle('text-white', hideType);
+    $('optHideType').checked = hideType;
+    if (currentStep === 3) schedulePreview(150);
+    if (currentStep === 4) renderLottery();
+}
+
+function renderHeader() {
+    var total = rooms.length, done = assigned.length;
+    $('hdrTitle').textContent = "🏨 " + ($('hotelName').value.trim() || "智慧排房系統");
+    var t = getTripInfo();
+    $('hdrSub').textContent = $('checkInDate').value ? (t.date + " 入住 · " + t.nights + " 晚") : "";
+    $('hdrStat').textContent = total ? ("已排 " + done + " / " + total) : "尚未載入";
+    $('hdrBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+    $('badge2').textContent = total ? ("(" + done + "/" + total + ")") : "";
+    $('badge3').textContent = done ? ("(" + done + ")") : "";
+    $('badge4').textContent = lot.phase === 'draw' ? ("(" + lot.results.length + "/" + lot.participants.length + ")") : (lot.phase === 'done' ? "✓" : "");
+}
+
+function renderSelBar() {
+    var bar = $('selBar');
+    if (currentStep !== 2 || !rooms.length) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    if (selectedGuest && !guestGroups.some(function (g) { return g.members.some(function (m) { return m.id === selectedGuest.id; }); })) selectedGuest = null;
+    var inner;
+    if (swapSource !== null) {
+        var sr = rooms.find(function (r) { return r.id === swapSource; });
+        inner = '<div class="min-w-0 text-sm">🔁 對調模式：<b class="text-amber-700 text-base">' + esc(sr ? sr.num : '') + ' ' + esc(sr ? cleanName(sr.assignedName) : '') +
+            '</b><div class="text-[12px] text-slate-500">點另一間已排房＝互換；點空房＝移過去</div></div>' +
+            '<button data-act="cancelSwap" class="shrink-0 text-sm text-slate-500 border rounded-lg px-2 py-1 bg-white">取消對調</button>';
+    } else if (selectedGuest) {
+        inner = '<div class="min-w-0 text-sm">正在排：<b class="text-indigo-700 text-base">' + esc(cleanName(selectedGuest.name)) + '</b> ' + tchip(selectedGuest.type, true) +
+            '<div class="text-[12px] text-slate-500">點選下方綠色虛線的空房</div></div>' +
+            '<button data-act="clearSel" class="shrink-0 text-sm text-slate-500 border rounded-lg px-2 py-1 bg-white">取消選取</button>';
+    } else if (guestGroups.length) {
+        inner = '<div class="text-sm text-slate-600">請從「待排旅客」點選一位旅客</div>';
+    } else {
+        inner = '<div class="text-sm text-emerald-700 font-bold">🎉 全部旅客已排完</div><button data-act="toExport" class="shrink-0 text-sm bg-indigo-600 text-white rounded-lg px-3 py-1.5 font-bold">前往輸出 →</button>';
+    }
+    bar.innerHTML = '<div class="max-w-xl mx-auto px-4 py-2 flex items-center justify-between gap-2">' + inner + '</div>';
+}
+
+function renderGuests() {
+    var el = $('pendingGuests');
+    $('pendCount').textContent = rooms.length ? ("（需 " + countPending() + " 間房・共 " + countPendingPeople() + " 人）") : "";
+    if (!rooms.length) { el.innerHTML = '<div class="text-sm text-slate-400">尚未載入資料</div>'; return; }
+    if (!guestGroups.length) {
+        el.innerHTML = '<div class="text-center py-3"><div class="text-2xl">🎉</div><div class="text-base font-bold text-emerald-700 mb-2">所有旅客都已排完</div>' +
+            '<button data-act="toExport" class="bg-indigo-600 text-white rounded-xl px-5 py-2.5 text-base font-bold">前往輸出 →</button></div>';
+        return;
+    }
+    el.innerHTML = guestGroups.map(function (g) {
+        var c = groupColor(g.gid);
+        return '<div class="rounded-xl border bg-slate-50 pl-2.5 pr-2 py-2" style="border-left:5px solid ' + c + '">' +
+            '<div class="text-[13px] text-slate-500 mb-1">第 ' + (g.gid + 1) + ' 組 · 待排 ' + g.members.length + ' 間房 共 ' + g.members.reduce(function (n, m) { return n + countPeople(m.name); }, 0) + ' 人</div>' +
+            '<div class="flex flex-wrap gap-1.5">' + g.members.map(function (m) {
+                var sel = selectedGuest && selectedGuest.id === m.id;
+                return '<button data-guest="' + m.id + '" class="px-2.5 py-1.5 rounded-lg border text-sm bg-white ' + (sel ? 'chip-sel font-bold' : '') + '">' +
+                    esc(cleanName(m.name)) + ' ' + tchip(m.type, true) + '</button>';
+            }).join('') + '</div></div>';
+    }).join('');
+}
+
+function renderFilter() {
+    var vac = rooms.filter(function (r) { return r.status === 'vacant'; }).length;
+    var items = [['all', '全部 ' + rooms.length], ['vacant', '空房 ' + vac], ['assigned', '已排 ' + (rooms.length - vac)]];
+    $('filterBar').innerHTML = items.map(function (it) {
+        var on = roomFilter === it[0];
+        return '<button data-filter="' + it[0] + '" class="text-[13px] px-2 py-1 rounded-full border ' + (on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600') + '">' + it[1] + '</button>';
+    }).join('');
+}
+
+function renderRooms() {
+    var el = $('roomGrid');
+    if (!rooms.length) { el.innerHTML = '<div class="text-sm text-slate-400">尚未載入資料</div>'; return; }
+    var floors = [];
+    rooms.forEach(function (r) {
+        var f = floors.find(function (x) { return x.name === r.floor; });
+        if (!f) { f = { name: r.floor, rooms: [] }; floors.push(f); }
+        f.rooms.push(r);
+    });
+    var html = floors.map(function (f) {
+        var done = f.rooms.filter(function (r) { return r.status === 'assigned'; }).length;
+        var shown = f.rooms.filter(function (r) { return roomFilter === 'all' || r.status === roomFilter; });
+        if (!shown.length) return '';
+        return '<div><div class="flex items-baseline gap-2 mb-1.5"><span class="font-bold text-base text-slate-700">' + esc(f.name) + '</span>' +
+            '<span class="text-[13px] text-slate-400">' + done + ' / ' + f.rooms.length + ' 間</span></div>' +
+            '<div class="grid grid-cols-3 gap-2">' + shown.map(roomCard).join('') + '</div></div>';
+    }).join('');
+    el.innerHTML = html || '<div class="text-sm text-slate-400 py-4 text-center">沒有符合的房間</div>';
+}
+
+function roomCard(r) {
+    var isA = r.status === 'assigned';
+    var fit = !isA && selectedGuest && selectedGuest.type === r.type;
+    var dim = !isA && selectedGuest && selectedGuest.type !== r.type;
+    var isSrc = swapSource === r.id, swapTarget = swapSource !== null && isA && !isSrc;
+    var cls = isSrc ? 'bg-amber-100 border-amber-500 ring-2 ring-amber-300' : swapTarget ? 'bg-amber-50 border-amber-400 border-dashed' : isA ? 'bg-blue-50 border-blue-400' :
+        (fit ? 'bg-green-50 border-green-500 border-dashed' : 'bg-white border-slate-200');
+    if (dim) cls += ' opacity-50';
+    var dot = '';
+    if (isA) {
+        var a = assigned.find(function (x) { return x.roomId === r.id; });
+        if (a) dot = '<i class="inline-block w-2.5 h-2.5 rounded-full" style="background:' + groupColor(a.gid) + '"></i>';
+    }
+    var x = (isA && swapSource === null)
+        ? '<button data-free-room="' + r.id + '" aria-label="解除 ' + esc(r.num) + '" class="absolute -top-2 -right-2 z-10 w-6 h-6 rounded-full bg-white border border-red-300 shadow text-[13px] leading-none flex items-center justify-center">❌</button>'
+        : '';
+    return '<div role="button" tabindex="0" data-rid="' + r.id + '" class="room-card relative cursor-pointer text-left rounded-xl border-2 px-2.5 py-2 ' + (hideType ? 'min-h-[64px]' : 'min-h-[84px]') + ' ' + cls + '">' + x +
+        '<div class="flex items-center justify-between pr-1"><b class="text-[17px]">' + esc(r.num) + '</b>' + dot + '</div>' +
+        (hideType ? '' : '<div class="mt-0.5">' + typeChip(r.type, true) + '</div>') +
+        '<div class="mt-1 text-sm truncate ' + (isA ? 'text-blue-700 font-bold' : 'text-slate-400') + '">' + (isA ? esc(cleanName(r.assignedName)) : '空房') + '</div></div>';
+}
+
+function hasMultiGroups() {
+    var g = {};
+    assigned.forEach(function (a) { g[a.gid] = 1; });
+    guestGroups.forEach(function (x) { g[x.gid] = 1; });
+    return Object.keys(g).length > 1;
+}
+function renderSummary() {
+    var sm = buildSummary();
+    var pend = {};
+    guestGroups.forEach(function (g) {
+        pend[g.gid] = { rooms: g.members.length, people: g.members.reduce(function (n, m) { return n + countPeople(m.name); }, 0) };
+    });
+    var ids = {};
+    sm.groups.forEach(function (g) { ids[g.gid] = 1; });
+    Object.keys(pend).forEach(function (k) { ids[k] = 1; });
+    var gids = Object.keys(ids).map(Number).sort(function (a, b) { return a - b; });
+    var byGid = {};
+    sm.groups.forEach(function (g) { byGid[g.gid] = g; });
+
+    var html = '';
+    if (gids.length > 1) html += gids.map(function (gid) {
+        var g = byGid[gid] || { rooms: 0, people: 0 }, pd = pend[gid];
+        return '<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span class="shrink-0 text-[13px] font-bold text-white rounded-full px-2.5 py-0.5" style="background:' + groupColor(gid) + '">第' + (gid + 1) + '組</span>' +
+            '<span class="text-base">' + g.rooms + ' 間房　共 ' + g.people + ' 人</span>' +
+            (pd ? '<span class="text-[13px] text-amber-600">（待排 ' + pd.rooms + ' 間・' + pd.people + ' 人）</span>' : '') + '</div>';
+    }).join('');
+    html += '<div class="' + (gids.length > 1 ? 'border-t pt-2 ' : '') + 'text-lg font-bold text-indigo-700">總共 ' + sm.rooms + ' 間房　共 ' + sm.people + ' 人</div>';
+    var pr = countPending();
+    if (pr && gids.length <= 1) html += '<div class="text-[13px] text-amber-600">尚未排：' + pr + ' 間房・' + countPendingPeople() + ' 人</div>';
+    ['summaryBox', 'summaryBox2'].forEach(function (id) { if ($(id)) $(id).innerHTML = html; });
+}
+function renderAssigned() {
+    renderSummary();
+    var multi = hasMultiGroups();
+    $('asgCount').textContent = assigned.length ? ("（" + assigned.length + " 間）") : "";
+    assigned.sort(function (a, b) { return numSort(a.room, b.room); });
+    $('assignedList').innerHTML = assigned.length === 0
+        ? '<div class="text-sm text-slate-400 py-3 text-center">尚未排房</div>'
+        : assigned.map(function (a) {
+            return '<div class="flex items-center gap-2 px-2 py-2 bg-slate-50 border rounded-lg text-base">' +
+                '<i class="inline-block w-2.5 h-2.5 rounded-full shrink-0" style="background:' + groupColor(a.gid) + '"></i>' +
+                '<b class="w-16 shrink-0">' + esc(a.room) + '</b><span class="flex-1 truncate">' + esc(cleanName(a.name)) + '</span>' +
+                (multi ? '<span class="shrink-0 text-[12px] font-bold text-white rounded-full px-2 py-0.5" style="background:' + groupColor(a.gid) + '">第' + (a.gid + 1) + '組</span>' : '') +
+                tchip(a.type, true) +
+                '<button data-free="' + a.id + '" class="shrink-0 w-6 h-6 rounded-full bg-white border border-red-300 text-[13px] leading-none flex items-center justify-center" aria-label="解除">❌</button></div>';
+        }).join('');
+}
+
+/* ===================== 複製文字 ===================== */
+function copyAssignedData(isMasked) {
+    if (assigned.length === 0) return toast("目前沒有已排房資料");
+    var t = getTripInfo();
+    var header = "🏨 " + t.hotel + " (" + t.date + " 入住，共 " + t.nights + " 晚)\n";
+    var list = sortedAssigned().map(function (a) {
+        var typeLabel = (hideType || a.type === "二小床") ? "" : " (" + a.type + ")";
+        var nm = cleanName(a.name);
+        return a.room + ": " + (isMasked ? maskPeople(nm) : nm) + typeLabel;
+    }).join('\n');
+    var text = header + list + "\n\n【小計】\n" + summaryText() + "\n\n" + $('noteInput').value;
+    var done = function () { toast(isMasked ? "已複製「個資保護版」清單" : "已複製排房清單"); };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, function () { legacyCopy(text); done(); });
+    } else { legacyCopy(text); done(); }
+}
+function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+}
+
+/* ===================== PNG 輸出 ===================== */
+var exportBlob = null, exportUrl = null, exportName = 'room.png';
+
+function rr(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+function fitText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    while (text.length > 1 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
+    return text + '…';
+}
+function wrapLines(ctx, text, maxW) {
+    var out = [];
+    text.split('\n').forEach(function (para) {
+        if (!para.trim()) { out.push(''); return; }
+        var line = '';
+        for (var i = 0; i < para.length; i++) {
+            var test = line + para[i];
+            if (ctx.measureText(test).width > maxW && line) { out.push(line); line = para[i]; }
+            else line = test;
+        }
+        out.push(line);
+    });
+    while (out.length && out[out.length - 1] === '') out.pop();
+    return out;
+}
+
+function buildExportCanvas(masked, withVacant, withNote, onlyGid) {
+    var W = 900, P = 36, rowH = 78, floorH = 66, thH = 48;
+    var showType = !hideType;
+    var t = getTripInfo();
+    var sum = buildSummary(onlyGid);
+    var asg = onlyGid == null ? assigned : assigned.filter(function (a) { return a.gid === onlyGid; });
+    var gids = {};
+    assigned.forEach(function (a) { gids[a.gid] = 1; });
+    guestGroups.forEach(function (g) { gids[g.gid] = 1; });
+    var multiGroup = onlyGid == null && Object.keys(gids).length > 1 && $('optGroup').checked;   // 可在輸出選項關閉
+
+    // 依房號排序後，再依樓層分組
+    var floors = [];
+    rooms.slice().sort(function (x, y) { return numSort(x.num, y.num); }).forEach(function (r) {
+        var a = assigned.find(function (x) { return x.roomId === r.id && (onlyGid == null || x.gid === onlyGid); });
+        if (!a && (!withVacant || onlyGid != null)) return;
+        var f = floors.find(function (x) { return x.name === r.floor; });
+        if (!f) { f = { name: r.floor, rows: [] }; floors.push(f); }
+        f.rows.push({ room: r, a: a });
+    });
+
+    var mc = document.createElement('canvas').getContext('2d');
+    mc.font = "30px " + FONT;
+    var note = withNote ? $('noteInput').value.trim() : '';
+    var noteLines = note ? wrapLines(mc, note, W - 2 * P - 40) : [];
+    var noteH = noteLines.length ? (72 + noteLines.length * 46 + 24) : 0;
+
+    // 統計標籤（先量測以決定高度）
+    var pending = onlyGid == null ? countPendingPeople() : 0;
+    var typeCount = {};
+    asg.forEach(function (a) { typeCount[a.type] = (typeCount[a.type] || 0) + 1; });
+    var chips = [{ t: "已排 " + asg.length + " 間", bg: "#dcfce7", fg: "#166534" }, { t: "共 " + sum.people + " 人", bg: "#e0e7ff", fg: "#3730a3" }];
+    if (showType) Object.keys(typeCount).forEach(function (k) {
+        var c = TYPE_COLOR[k] || TYPE_COLOR["二小床"];
+        chips.push({ t: k + " " + typeCount[k], bg: c.bg, fg: c.fg });
+    });
+    if (pending > 0) chips.push({ t: "未排 " + pending + " 人", bg: "#fee2e2", fg: "#b91c1c" });
+    mc.font = "bold 28px " + FONT;
+    var chipRows = 1, cxm = P;
+    chips.forEach(function (c) {
+        c.w = mc.measureText(c.t).width + 40;
+        if (cxm + c.w > W - P) { cxm = P; chipRows++; }
+        cxm += c.w + 12;
+    });
+
+    var headerH = 200, statH = 26 + chipRows * 62 + 14, footerH = 90;
+    var H = headerH + statH;
+    floors.forEach(function (f) { H += floorH + thH + f.rows.length * rowH + 30; });
+    var sumH = 24 + 56 + (multiGroup ? sum.groups.length * 60 : 0) + 24 + 70 + 24 + 30;
+    H += sumH + noteH + footerH;
+
+    var scale = Math.min(2, Math.floor(16000 / H) || 1);
+    var cv = document.createElement('canvas');
+    cv.width = W * scale; cv.height = H * scale;
+    var ctx = cv.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.fillStyle = "#f1f5f9"; ctx.fillRect(0, 0, W, H);
+
+    // 標題區
+    var grad = ctx.createLinearGradient(0, 0, W, headerH);
+    grad.addColorStop(0, "#1e3a8a"); grad.addColorStop(1, "#4f46e5");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, headerH);
+    ctx.textAlign = "left"; ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 54px " + FONT;
+    ctx.fillText(fitText(ctx, "🏨 " + t.hotel, W - 2 * P), P, 84);
+    ctx.font = "bold 36px " + FONT; ctx.fillStyle = "#e0e7ff";
+    ctx.fillText(onlyGid == null ? "排房表" : "排房表　第" + (onlyGid + 1) + "組", P, 138);
+    ctx.font = "30px " + FONT; ctx.fillStyle = "#c7d2fe";
+    var sub = (t.date ? t.date + " 入住" : "") + (t.checkout ? " ～ " + t.checkout + " 退房" : "") + "　共 " + t.nights + " 晚";
+    ctx.fillText(fitText(ctx, sub, W - 2 * P), P, 180);
+
+    // 統計標籤
+    var y = headerH + 26, cx = P;
+    ctx.font = "bold 28px " + FONT;
+    chips.forEach(function (c) {
+        if (cx + c.w > W - P) { cx = P; y += 62; }
+        ctx.fillStyle = c.bg; rr(ctx, cx, y, c.w, 50, 25); ctx.fill();
+        ctx.fillStyle = c.fg; ctx.textAlign = "center";
+        ctx.fillText(c.t, cx + c.w / 2, y + 36);
+        cx += c.w + 12;
+    });
+    ctx.textAlign = "left";
+    y = headerH + statH;
+
+    var colRoom = P + 24, colType = P + 250, colName = showType ? P + 440 : P + 300;
+    var roomMaxW = (showType ? colType : colName) - colRoom - 14;
+    floors.forEach(function (f) {
+        ctx.fillStyle = "#1e293b"; rr(ctx, P, y, W - 2 * P, floorH - 8, 14); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 36px " + FONT; ctx.textAlign = "left";
+        ctx.fillText(f.name, P + 24, y + 44);
+        var filled = f.rows.filter(function (r) { return r.a; }).length;
+        ctx.textAlign = "right"; ctx.font = "28px " + FONT; ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(filled + " 間入住", W - P - 24, y + 43);
+        ctx.textAlign = "left";
+        y += floorH;
+
+        ctx.fillStyle = "#e2e8f0"; ctx.fillRect(P, y, W - 2 * P, thH);
+        ctx.fillStyle = "#475569"; ctx.font = "bold 26px " + FONT;
+        ctx.fillText("房號", colRoom, y + 34);
+        if (showType) ctx.fillText("房型", colType, y + 34);
+        ctx.fillText("住客", colName, y + 34);
+        y += thH;
+
+        f.rows.forEach(function (row, i) {
+            ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#f8fafc";
+            ctx.fillRect(P, y, W - 2 * P, rowH);
+            ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(P, y + rowH); ctx.lineTo(W - P, y + rowH); ctx.stroke();
+
+            if (row.a && multiGroup) { ctx.fillStyle = groupColor(row.a.gid); ctx.fillRect(P, y, 10, rowH); }
+
+            ctx.fillStyle = "#0f172a"; ctx.font = "bold 42px " + FONT; ctx.textAlign = "left";
+            ctx.fillText(fitText(ctx, row.room.num, roomMaxW), colRoom, y + 54);
+
+            if (showType) {
+                var tc = TYPE_COLOR[row.room.type] || TYPE_COLOR["二小床"];
+                ctx.font = "bold 26px " + FONT;
+                var tw = ctx.measureText(row.room.type).width + 32;
+                ctx.fillStyle = tc.bg; rr(ctx, colType, y + 17, tw, 44, 22); ctx.fill();
+                ctx.fillStyle = tc.fg; ctx.fillText(row.room.type, colType + 16, y + 48);
+            }
+
+            var nameMaxW = W - P - colName - 16;
+            if (row.a && multiGroup) {
+                var glabel = "第" + (row.a.gid + 1) + "組";
+                ctx.font = "bold 24px " + FONT;
+                var gw = ctx.measureText(glabel).width + 28, gx = W - P - 20 - gw;
+                ctx.fillStyle = groupColor(row.a.gid); rr(ctx, gx, y + 19, gw, 40, 20); ctx.fill();
+                ctx.fillStyle = "#ffffff"; ctx.textAlign = "left"; ctx.fillText(glabel, gx + 14, y + 47);
+                nameMaxW -= gw + 20;
+            }
+            ctx.font = "bold 40px " + FONT;
+            if (row.a) {
+                var nm = cleanName(row.a.name);
+                ctx.fillStyle = "#1d4ed8";
+                var disp = masked ? maskPeople(nm) : nm, fs = 40;
+                ctx.font = "bold " + fs + "px " + FONT;
+                while (fs > 26 && ctx.measureText(disp).width > nameMaxW) { fs -= 2; ctx.font = "bold " + fs + "px " + FONT; }
+                ctx.fillText(fitText(ctx, disp, nameMaxW), colName, y + 54);
+            } else {
+                ctx.fillStyle = "#94a3b8"; ctx.font = "34px " + FONT;
+                ctx.fillText("（空房）", colName, y + 53);
+            }
+            y += rowH;
+        });
+        y += 30;
+    });
+
+    // 小計卡片
+    var cardH = sumH - 30, ty = y + 24;
+    ctx.fillStyle = "#ffffff"; rr(ctx, P, y, W - 2 * P, cardH, 16); ctx.fill();
+    ctx.strokeStyle = "#c7d2fe"; ctx.lineWidth = 2; rr(ctx, P, y, W - 2 * P, cardH, 16); ctx.stroke();
+    ctx.textAlign = "left"; ctx.fillStyle = "#3730a3"; ctx.font = "bold 34px " + FONT;
+    ctx.fillText("小計", P + 24, ty + 38);
+    ty += 56;
+    if (multiGroup) sum.groups.forEach(function (g) {
+        var gl = "第" + (g.gid + 1) + "組";
+        ctx.font = "bold 26px " + FONT;
+        var gw = ctx.measureText(gl).width + 32;
+        ctx.fillStyle = groupColor(g.gid); rr(ctx, P + 24, ty + 8, gw, 42, 21); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.fillText(gl, P + 24 + 16, ty + 38);
+        ctx.fillStyle = "#1e293b"; ctx.font = "bold 32px " + FONT;
+        ctx.fillText(g.rooms + " 間房　共 " + g.people + " 人", P + 24 + gw + 24, ty + 40);
+        ty += 60;
+    });
+    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(P + 24, ty + 10); ctx.lineTo(W - P - 24, ty + 10); ctx.stroke();
+    ty += 24;
+    ctx.fillStyle = "#4338ca"; ctx.font = "bold 38px " + FONT;
+    ctx.fillText("總共 " + sum.rooms + " 間房　共 " + sum.people + " 人", P + 24, ty + 48);
+    y += sumH;
+
+    if (noteLines.length) {
+        var bh = noteH - 24;
+        ctx.fillStyle = "#fef9c3"; rr(ctx, P, y, W - 2 * P, bh, 16); ctx.fill();
+        ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; rr(ctx, P, y, W - 2 * P, bh, 16); ctx.stroke();
+        ctx.fillStyle = "#854d0e"; ctx.font = "bold 34px " + FONT; ctx.textAlign = "left";
+        ctx.fillText("備註與叮嚀", P + 20, y + 50);
+        ctx.font = "30px " + FONT; ctx.fillStyle = "#422006";
+        noteLines.forEach(function (ln, i) { ctx.fillText(ln, P + 20, y + 98 + i * 46); });
+        y += noteH;
+    }
+
+    var now = new Date();
+    ctx.fillStyle = "#94a3b8"; ctx.font = "24px " + FONT; ctx.textAlign = "center";
+    ctx.fillText("輸出時間 " + fmtDate(now) + " " + pad2(now.getHours()) + ":" + pad2(now.getMinutes()) +
+        (masked ? "　※ 姓名已遮蔽（個資保護）" : ""), W / 2, H - 34);
+    return cv;
+}
+
+/* ===== 分組輸出：每一組各產生一張 PNG ===== */
+var groupExports = [], groupActive = false, groupSeq = 0;
+
+function blobToDataURL(blob) {
+    return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(fr.result); };
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+    });
+}
+function canvasToBlob(cv) { return new Promise(function (resolve) { cv.toBlob(resolve, 'image/png'); }); }
+function groupFileName(gid) {
+    var t = getTripInfo();
+    return (t.hotel + "_排房表_第" + (gid + 1) + "組" + (t.date ? "_" + t.date : "") + ($('optMask').checked ? "_個資保護" : "") + ".png").replace(/[\\\/:*?"<>|]/g, '');
+}
+
+async function buildGroupExports(silent) {
+    var sm = buildSummary();
+    if (!sm.groups.length) {
+        groupExports = []; renderGroupExports();
+        if (!silent) toast("目前沒有已排房間");
+        return;
+    }
+    var seq = ++groupSeq, masked = $('optMask').checked, withNote = $('optNote').checked, list = [];
+    for (var i = 0; i < sm.groups.length; i++) {
+        var g = sm.groups[i];
+        var blob = await canvasToBlob(buildExportCanvas(masked, false, withNote, g.gid));
+        if (!blob) continue;
+        var url = await blobToDataURL(blob);
+        if (seq !== groupSeq) return;   // 有更新的產生作業，放棄這一輪
+        list.push({ gid: g.gid, rooms: g.rooms, people: g.people, blob: blob, url: url, name: groupFileName(g.gid) });
+    }
+    groupExports = list; groupActive = true;
+    renderGroupExports();
+    if (!silent) toast("已產生 " + list.length + " 張分組圖片");
+}
+
+function renderGroupExports() {
+    var el = $('groupExportList');
+    $('btnGroupAll').classList.toggle('hidden', !groupExports.length);
+    el.innerHTML = groupExports.map(function (g) {
+        return '<div class="flex items-center gap-3 border rounded-xl p-2">' +
+            '<img src="' + g.url + '" alt="第' + (g.gid + 1) + '組" class="w-14 h-20 object-cover object-top rounded border shrink-0">' +
+            '<div class="flex-1 min-w-0"><span class="inline-block text-[13px] font-bold text-white rounded-full px-2.5 py-0.5" style="background:' + groupColor(g.gid) + '">第' + (g.gid + 1) + '組</span>' +
+            '<div class="text-base mt-1">' + g.rooms + ' 間房　共 ' + g.people + ' 人</div></div>' +
+            '<button data-gdl="' + g.gid + '" class="shrink-0 bg-indigo-600 active:bg-indigo-700 text-white rounded-xl px-3 py-2.5 text-base font-bold">⬇ 儲存</button></div>';
+    }).join('');
+}
+
+// 通用儲存：App 內走系統分享視窗；發佈頁面用 downloads；一般瀏覽器直接下載
+async function saveBlobFile(blob, name) {
+    var C = window.Capacitor;
+    if (C && C.isNativePlatform && C.isNativePlatform()) {
+        var P = C.Plugins || {};
+        if (!P.Filesystem || !P.Share) throw new Error('plugin-missing');
+        var data = (await blobToDataURL(blob)).split(',')[1];
+        var r = await P.Filesystem.writeFile({ path: name.replace(/[\\\/:*?"<>|\s]+/g, '_'), data: data, directory: 'CACHE' });
+        await P.Share.share({ title: name, url: r.uri, dialogTitle: '儲存或分享排房表' });
+        return;
+    }
+    var dl = null;
+    try { dl = (window.claude && claude.use) ? await claude.use("downloads") : null; } catch (e) { dl = null; }
+    if (dl) { await dl.save({ filename: name, data: blob }); return; }
+    var a = document.createElement('a');
+    a.href = await blobToDataURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+function saveErr(e) {
+    var msg = String((e && (e.code || e.message)) || e);
+    if (!/cancel|dismiss|declin/i.test(msg)) toast("無法儲存，請再試一次");
+}
+async function saveGroup(gid) {
+    var g = groupExports.find(function (x) { return x.gid === gid; });
+    if (!g) return;
+    try { await saveBlobFile(g.blob, g.name); } catch (e) { saveErr(e); }
+}
+async function saveAllGroups() {
+    if (!groupExports.length) return;
+    var C = window.Capacitor;
+    try {
+        if (C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.Filesystem && C.Plugins.Share) {
+            // App：一次分享全部圖片
+            var uris = [];
+            for (var i = 0; i < groupExports.length; i++) {
+                var g = groupExports[i], data = (await blobToDataURL(g.blob)).split(',')[1];
+                var r = await C.Plugins.Filesystem.writeFile({ path: g.name.replace(/[\\\/:*?"<>|\s]+/g, '_'), data: data, directory: 'CACHE' });
+                uris.push(r.uri);
+            }
+            await C.Plugins.Share.share({ title: '分組排房表', files: uris, dialogTitle: '儲存或分享各組排房表' });
+        } else {
+            for (var j = 0; j < groupExports.length; j++) {
+                await saveBlobFile(groupExports[j].blob, groupExports[j].name);
+                await new Promise(function (res) { setTimeout(res, 400); });
+            }
+            toast("已儲存 " + groupExports.length + " 張圖片");
+        }
+    } catch (e) { saveErr(e); }
+}
+
+var previewSeq = 0, previewTimer = null;
+function schedulePreview(delay) {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(refreshPreview, delay == null ? 250 : delay);
+}
+function refreshPreview() {
+    if (currentStep !== 3) return;
+    if (groupActive) buildGroupExports(true);
+    var has = assigned.length > 0;
+    $('previewEmpty').classList.toggle('hidden', has);
+    $('previewWrap').classList.toggle('hidden', !has);
+    $('btnDownload').disabled = !has;
+    $('btnShare').disabled = !has;
+    if (!has) { exportBlob = null; return; }
+
+    var t = getTripInfo(), masked = $('optMask').checked;
+    exportName = (t.hotel + "_排房表" + (t.date ? "_" + t.date : "") + (masked ? "_個資保護" : "") + ".png").replace(/[\\\/:*?"<>|]/g, '');
+    var seq = ++previewSeq, cv;
+    try { cv = buildExportCanvas(masked, $('optVacant').checked, $('optNote').checked); }
+    catch (e) { console.error(e); return toast("預覽產生失敗，請再試一次"); }
+    cv.toBlob(function (blob) {
+        if (!blob || seq !== previewSeq) return;
+        exportBlob = blob;
+        var fr = new FileReader();
+        fr.onload = function () { if (seq === previewSeq) { exportUrl = fr.result; $('previewImg').src = exportUrl; } };
+        fr.readAsDataURL(blob);
+    }, 'image/png');
+}
+
+var Cap = window.Capacitor;
+var IS_NATIVE = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+
+function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(String(fr.result).split(',')[1]); };
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+    });
+}
+
+// App 內：先存到快取，再開啟系統分享視窗（可選「儲存到相簿／雲端硬碟／LINE」等）
+async function nativeSaveShare() {
+    var P = (Cap && Cap.Plugins) || {};
+    if (!P.Filesystem || !P.Share) throw new Error('plugin-missing');
+    var data = await blobToBase64(exportBlob);
+    var safe = exportName.replace(/[\\\/:*?"<>|\s]+/g, '_');
+    var r = await P.Filesystem.writeFile({ path: safe, data: data, directory: 'CACHE' });
+    await P.Share.share({ title: exportName, url: r.uri, dialogTitle: '儲存或分享排房表' });
+}
+
+async function downloadPNG() {
+    if (!exportBlob) return toast("圖片尚未產生，請稍候");
+    if (IS_NATIVE) {
+        try { await nativeSaveShare(); }
+        catch (e) {
+            var msg = String((e && e.message) || e);
+            if (!/cancel|dismiss/i.test(msg)) toast("無法開啟分享視窗，請長按圖片儲存");
+        }
+        return;
+    }
+    // 一般瀏覽器：直接下載
+    try {
+        var a = document.createElement('a');
+        a.href = exportUrl || URL.createObjectURL(exportBlob); a.download = exportName;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        toast("已開始下載 PNG");
+    } catch (e) { toast("無法下載，請長按圖片選擇「儲存圖片」"); }
+}
+function sharePNG() {
+    if (!exportBlob) return toast("圖片尚未產生，請稍候");
+    var file = new File([exportBlob], exportName, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: exportName }).catch(function () {});
+    } else { downloadPNG(); }
+}
+
+/* ===================== 抽籤 ===================== */
+var LOT_COLORS = ["#7c3aed", "#0ea5e9", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1"];
+var lot = newLot();
+var lotBusy = false, lotShown = null, lotJpgBlob = null, lotJpgSeq = 0;
+
+function newLot() {
+    return { listText: '', itemsText: '', manual: {}, brush: null, phase: 'setup', items: [], pool: [], participants: [], fixed: [], results: [], current: null, startedAt: null, finishedAt: null, mask: false };
+}
+function fmtDateTime(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    return fmtDate(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+}
+function lotItemColor(name) {
+    var i = lot.items.findIndex(function (x) { return x.name === name; });
+    return LOT_COLORS[(i < 0 ? 0 : i) % LOT_COLORS.length];
+}
+// 均勻亂數：優先使用瀏覽器的密碼學亂數，並以拒絕取樣避免偏差
+function randInt(n) {
+    if (n <= 1) return 0;
+    try {
+        var a = new Uint32Array(1), lim = Math.floor(4294967296 / n) * n;
+        do { crypto.getRandomValues(a); } while (a[0] >= lim);
+        return a[0] % n;
+    } catch (e) { return Math.floor(Math.random() * n); }
+}
+function hashCode(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+}
+
+/* 解析待抽項目：「升等私湯房*3，標準房*7」 */
+function parseLotItems(text) {
+    var map = {}, order = [], bad = [];
+    String(text).split(/[,，、;；\n\r]+/).forEach(function (tok) {
+        tok = tok.trim();
+        if (!tok) return;
+        var m = tok.match(/^(.*?)\s*[*＊×]\s*(\d+)$/) || tok.match(/^(.*[^A-Za-z])\s*[xX]\s*(\d+)$/);
+        var name, qty;
+        if (m && m[1].trim()) { name = m[1].trim(); qty = parseInt(m[2], 10); }
+        else { name = tok; qty = 1; }
+        if (!(qty > 0)) { bad.push(tok); return; }
+        if (!map[name]) { map[name] = 0; order.push(name); }
+        map[name] += Math.min(qty, 999);
+    });
+    var items = order.map(function (n) { return { name: n, qty: map[n] }; });
+    return { items: items, total: items.reduce(function (n, x) { return n + x.qty; }, 0), bad: bad };
+}
+
+/* 抽籤專用的待排名單：與前面「資料」「排房」完全獨立，每行一間房（房號＋住客；只有房號或只有姓名也可以） */
+function parseLotList(text) {
+    var out = [], seen = {}, dup = 0;
+    function add(room, name) {
+        var key = room ? 'r:' + room : 'n:' + name;
+        if (seen[key]) { dup++; return; }
+        seen[key] = 1;
+        out.push({ roomId: key, room: room, name: name, gid: 0, ord: out.length });
+    }
+    String(text).split(/\r?\n/).forEach(function (raw) {
+        var line = raw.trim();
+        if (!line) return;
+        var m = line.match(/^([A-Za-z]*\d[A-Za-z0-9]*)(.*)$/);
+        if (!m) { add('', line); return; }               // 沒有房號：整行當作姓名
+        var rest = m[2].replace(/^[\s:：\-—、,，;；\/／.．。|｜]+/, '').trim();
+        var toks = rest.split(/[\s\/／\\.．。,，、;；|｜]+/).filter(Boolean);
+        if (toks.length && toks.every(function (t) { return /^[A-Za-z]*\d[A-Za-z0-9]*$/.test(t); })) {
+            add(m[1], ''); toks.forEach(function (t) { add(t, ''); });   // 一行多個房號，例：801/802/803
+        } else add(m[1], rest);
+    });
+    out.sort(function (a, b) {
+        if (a.room && b.room) return numSort(a.room, b.room);
+        if (a.room) return -1;
+        if (b.room) return 1;
+        return a.ord - b.ord;
+    });
+    out.dup = dup;
+    return out;
+}
+function lotAssignedList() { return parseLotList(lot.listText); }
+function normalizeLotIds() {
+    lot.current = lot.current == null ? null : String(lot.current);
+    ['participants', 'fixed', 'results'].forEach(function (k) { (lot[k] || []).forEach(function (x) { x.roomId = String(x.roomId); }); });
+}
+/* 依目前設定算出：抽籤者／種子選手／未參加者，以及扣除固定選項後的抽籤池 */
+/* 依目前設定算出：人工排房的房間、待抽房號、扣除人工排房後的抽籤池 */
+function lotPlan() {
+    var p = parseLotItems(lot.itemsText), list = lotAssignedList();
+    var names = {}, ids = {};
+    p.items.forEach(function (it) { names[it.name] = it.qty; });
+    list.forEach(function (a) { ids[a.roomId] = 1; });
+    lot.manual = lot.manual || {};
+    Object.keys(lot.manual).forEach(function (id) { if (!ids[id] || !names.hasOwnProperty(lot.manual[id])) delete lot.manual[id]; });
+    if (lot.brush && !names.hasOwnProperty(lot.brush)) lot.brush = null;
+
+    var remain = {}, manualRooms = [], pendRooms = [], errs = [], pool = 0;
+    p.items.forEach(function (it) { remain[it.name] = it.qty; });
+    list.forEach(function (a) {
+        var it = lot.manual[a.roomId];
+        if (it) { manualRooms.push(a); remain[it]--; } else pendRooms.push(a);
+    });
+    Object.keys(remain).forEach(function (k) {
+        if (remain[k] < 0) errs.push('「' + k + '」人工排房超過數量，多了 ' + (-remain[k]) + ' 間');
+        else pool += remain[k];
+    });
+    return { parsed: p, rooms: list, manualRooms: manualRooms, pendRooms: pendRooms, remain: remain, pool: pool, errs: errs,
+             ok: p.total > 0 && list.length > 0 && !errs.length && pool === pendRooms.length };
+}
+function lotSelectedCount() { return lotPlan().pendRooms.length; }
+
+/* ---- 設定頁 ---- */
+function renderLotChecks() {
+    var pl = lotPlan(), p = pl.parsed;
+    $('lotItemChips').innerHTML = p.items.map(function (it, i) {
+        return '<span class="inline-flex items-center rounded-full px-3 py-1 text-base font-bold text-white" style="background:' + LOT_COLORS[i % LOT_COLORS.length] + '">' +
+            esc(it.name) + ' × ' + it.qty + '</span>';
+    }).join('') + (p.items.length ? '<span class="inline-flex items-center text-base text-slate-500 px-1">共 ' + p.total + ' 份</span>' : '');
+
+    $('lotPalette').innerHTML = p.items.length ? p.items.map(function (it, i) {
+        var left = pl.remain[it.name], sel = lot.brush === it.name, col = LOT_COLORS[i % LOT_COLORS.length];
+        return '<button data-lotbrush="' + i + '" class="px-3 py-2 rounded-xl border-2 text-base font-bold" style="' +
+            (sel ? 'background:' + col + ';border-color:' + col + ';color:#fff' : 'background:#fff;border-color:' + col + ';color:' + col) + (left <= 0 ? ';opacity:.45' : '') + '">' +
+            esc(it.name) + ' 剩 ' + Math.max(0, left) + ' / ' + it.qty + '</button>';
+    }).join('') : '<div class="text-base text-slate-400">請先輸入待抽項目</div>';
+
+    var N = pl.rooms.length, M = pl.manualRooms.length, R = pl.pendRooms.length;
+    var warn = function (t) { return '<div class="text-amber-600">' + t + '</div>'; };
+    var lines = [];
+    if (!p.total) lines.push(warn('請先輸入待抽項目與數量。'));
+    else if (!N) lines.push(warn('請先在「① 待排名單」輸入房號。'));
+    else {
+        lines.push('<div class="text-slate-600">待抽項目 ' + p.total + ' 份・待排房號 ' + N + ' 間；已人工排房 ' + M + ' 間，剩餘 ' + R + ' 間房、剩餘項目 ' + pl.pool + ' 份。</div>');
+        pl.errs.forEach(function (e) { lines.push(warn(e)); });
+        if (!pl.errs.length) {
+            if (pl.pool === R) lines.push('<div class="text-emerald-700 font-bold">' + (R ? '✓ 數量吻合：剩餘 ' + R + ' 間房將進入抽籤。' : '✓ 全部已人工排房，不需要抽籤。') + '</div>');
+            else lines.push(warn('剩餘項目 ' + pl.pool + ' 份與剩餘房號 ' + R + ' 間不一致（' +
+                (pl.pool > R ? '項目多了 ' + (pl.pool - R) + ' 份' : '項目少了 ' + (R - pl.pool) + ' 份') + '）。'));
+        }
+    }
+    $('lotCheck').innerHTML = lines.join('');
+    $('btnLotStart').disabled = !pl.ok;
+    $('btnLotStart').textContent = !N ? '✅ 人工排房完成' : (R ? '✅ 人工排房完成，剩餘 ' + R + ' 間進入抽籤 →' : '✅ 人工排房完成（全部已排）→');
+}
+function renderLotSetup() {
+    var pl = lotPlan(), list = pl.rooms, names = pl.parsed.items.map(function (x) { return x.name; });
+    var named = list.filter(function (a) { return a.name; }).length, dupN = parseLotList(lot.listText).dup || 0;
+    $('lotListInfo').textContent = list.length ? ('共 ' + list.length + ' 間（其中有住客 ' + named + ' 間）' + (dupN ? '；重複 ' + dupN + ' 筆已略過' : '')) : '尚未輸入待排名單';
+    $('lotRoomGrid').innerHTML = list.map(function (a) {
+        var it = lot.manual[a.roomId], idx = it ? names.indexOf(it) : -1, col = idx >= 0 ? LOT_COLORS[idx % LOT_COLORS.length] : '';
+        return '<button data-lotcell="' + esc(a.roomId) + '" class="text-left rounded-xl border-2 px-2.5 py-2 min-h-[84px] ' + (it ? 'bg-white' : 'bg-slate-50 border-slate-200') + '"' + (it ? ' style="border-color:' + col + '"' : '') + '>' +
+            '<b class="text-[17px] block truncate">' + esc(a.room || cleanName(a.name)) + '</b>' +
+            '<div class="text-base truncate text-slate-600">' + (a.room ? esc(cleanName(a.name)) : '&nbsp;') + '</div>' +
+            (it ? '<div class="mt-1 text-[13px] font-bold text-white rounded-full px-2 py-0.5 inline-block max-w-full truncate" style="background:' + col + '">' + esc(it) + '</div>'
+                : '<div class="mt-1 text-[13px] text-slate-400">待抽</div>') + '</button>';
+    }).join('');
+    renderLotChecks();
+}
+function lotTapCell(roomId) {
+    var pl = lotPlan(), cur = lot.manual[roomId];
+    if (cur) {
+        if (lot.brush && lot.brush !== cur) {
+            if (!(pl.remain[lot.brush] > 0)) return toast("「" + lot.brush + "」已排完");
+            lot.manual[roomId] = lot.brush;
+        } else delete lot.manual[roomId];
+    } else {
+        if (!lot.brush) return toast("請先選擇上方的項目，再點房號");
+        if (!(pl.remain[lot.brush] > 0)) return toast("「" + lot.brush + "」已排完");
+        lot.manual[roomId] = lot.brush;
+    }
+    renderLotSetup(); saveState();
+}
+function startLot() {
+    var pl = lotPlan();
+    if (!pl.ok) return toast("請先把設定調整到數量吻合");
+    lot.items = pl.parsed.items.map(function (it) { return { name: it.name, qty: Math.max(0, pl.remain[it.name]) }; });
+    lot.pool = [];
+    lot.items.forEach(function (it) { for (var i = 0; i < it.qty; i++) lot.pool.push(it.name); });
+    lot.participants = pl.pendRooms.map(function (a) { return { roomId: a.roomId, room: a.room, name: a.name, gid: a.gid, ord: a.ord }; });
+    lot.fixed = pl.manualRooms.map(function (a) { return { roomId: a.roomId, room: a.room, name: a.name, gid: a.gid, item: lot.manual[a.roomId], kind: 'manual', ord: a.ord }; });
+    lot.results = []; lot.startedAt = new Date().toISOString(); lot.finishedAt = null; lotShown = null; lotJpgBlob = null;
+    if (lot.participants.length) { lot.phase = 'draw'; lot.current = lot.participants[0].roomId; }
+    else { lot.phase = 'done'; lot.current = null; lot.finishedAt = new Date().toISOString(); }   // 全部人工排房：不需抽籤
+    renderAll(); saveState();
+    window.scrollTo(0, 0);
+}
+async function resetLot() {
+    var k = await ask({
+        title: "重新設定抽籤？",
+        msg: "將清除目前已抽的結果並回到設定畫面（待抽項目與房號勾選會保留）。",
+        buttons: [{ key: 'ok', label: '重新設定', cls: BTN_DANGER }, { key: 'cancel', label: '取消' }]
+    });
+    if (k !== 'ok') return;
+    lot.phase = 'setup'; lot.pool = []; lot.participants = []; lot.results = []; lot.current = null;
+    lot.startedAt = null; lot.finishedAt = null; lotShown = null; lotJpgBlob = null;
+    renderAll(); saveState();
+}
+
+/* ---- 抽籤頁 ---- */
+function lotPendingList() {
+    var done = {};
+    lot.results.forEach(function (r) { done[r.roomId] = 1; });
+    return lot.participants.filter(function (p) { return !done[p.roomId]; });
+}
+function renderLotDraw() {
+    var pending = lotPendingList(), total = lot.participants.length, done = lot.results.length;
+    $('lotProg').textContent = '已抽 ' + done + ' / ' + total;
+    $('lotProgBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+    $('lotRemain').innerHTML = lot.items.map(function (it, i) {
+        if (!it.qty) return '';
+        var left = lot.pool.filter(function (n) { return n === it.name; }).length;
+        return '<span class="inline-flex items-center rounded-full px-3 py-1 text-[14px] font-bold ' + (left ? 'text-white' : 'text-slate-400 bg-slate-100') + '" style="' + (left ? 'background:' + LOT_COLORS[i % LOT_COLORS.length] : '') + '">' +
+            esc(it.name) + ' 剩 ' + left + ' / ' + it.qty + '</span>';
+    }).join('');
+
+    // 免抽的固定結果（僅在 App 畫面內查看，輸出的文字與圖片不分類別）
+    var fx = (lot.fixed || []).slice().sort(lotCmp);
+    $('lotFixedBox').classList.toggle('hidden', !fx.length);
+    $('lotFixedList').innerHTML = fx.map(function (f) {
+        return '<div class="flex items-center gap-2 px-2 py-1.5 bg-slate-50 border rounded-lg text-base">' +
+            '<b class="w-14 shrink-0">' + esc(f.room) + '</b><span class="flex-1 min-w-0 truncate">' + esc(cleanName(f.name)) + '</span>' +
+            '<span class="shrink-0 text-[13px] font-bold text-white rounded-full px-2.5 py-0.5 max-w-[40%] truncate" style="background:' + lotItemColor(f.item) + '">' + esc(f.item) + '</span>' +
+            '<span class="shrink-0 text-[12px] text-slate-400">' + (f.kind === 'seed' ? '種子' : f.kind === 'absent' ? '未參加' : '人工') + '</span></div>';
+    }).join('');
+
+    if (pending.length && !pending.some(function (p) { return p.roomId === lot.current; })) lot.current = pending[0].roomId;
+    $('lotPending').innerHTML = pending.length ? pending.map(function (p) {
+        var sel = p.roomId === lot.current;
+        return '<button data-lotpick="' + esc(p.roomId) + '" class="px-3 py-2 rounded-xl border text-base bg-white ' + (sel ? 'chip-sel font-bold' : '') + '"' + (lotBusy ? ' disabled' : '') + '>' +
+            esc(p.room) + ' ' + esc(cleanName(p.name)) + '</button>';
+    }).join('') : '<div class="text-base text-slate-400">已全部抽完</div>';
+
+    var cur = pending.find(function (p) { return p.roomId === lot.current; });
+    $('lotWho').innerHTML = cur ? ((lotShown ? '下一位：' : '抽籤對象：') + '<span class="text-indigo-700">' + esc(cur.room) + ' ' + esc(cleanName(cur.name)) + '</span>') : '🎉 全部抽完';
+    $('btnLotDraw').classList.toggle('hidden', !cur);
+    $('btnLotDraw').disabled = lotBusy || !cur;
+    $('btnLotFinish').classList.toggle('hidden', !!cur);
+    $('btnLotRedraw').classList.toggle('hidden', !lot.results.length);
+    renderLotDisplay();
+}
+function renderLotDisplay() {
+    var el = $('lotDisplay');
+    if (!lotShown) {
+        el.innerHTML = '<div class="text-base text-slate-400">選好抽籤對象後，按下上方圓形按鈕</div>';
+        $('btnLotProof').classList.add('hidden');
+        return;
+    }
+    var r = lotShown;
+    el.style.borderColor = lotItemColor(r.item);
+    el.innerHTML = '<div class="text-base text-slate-500">' + esc(r.room) + ' ' + esc(cleanName(r.name)) + ' 抽中</div>' +
+        '<div class="text-4xl font-bold my-2 break-all" style="color:' + lotItemColor(r.item) + '">' + esc(r.item) + '</div>' +
+        '<div class="text-sm text-slate-400">第 ' + r.seq + ' / ' + lot.participants.length + ' 位 · ' + esc(fmtDateTime(r.time)) + '</div>';
+    $('btnLotProof').classList.remove('hidden');
+}
+
+async function doLotDraw() {
+    if (lotBusy) return;
+    var cur = lotPendingList().find(function (p) { return p.roomId === lot.current; });
+    if (!cur) return toast("請先選擇抽籤對象");
+    if (!lot.pool.length) return;
+    lotBusy = true;
+    var idx = randInt(lot.pool.length), item = lot.pool[idx];
+    $('btnLotDraw').disabled = true;
+    // 轉動動畫（結果已決定，動畫僅供視覺）
+    var names = lot.items.map(function (x) { return x.name; }), el = $('lotDisplay');
+    el.style.borderColor = '#c7d2fe';
+    $('btnLotProof').classList.add('hidden');
+    var steps = 14;
+    for (var i = 0; i < steps; i++) {
+        var show = names[randInt(names.length)];
+        el.innerHTML = '<div class="text-base text-slate-400">' + esc(cur.room) + ' ' + esc(cleanName(cur.name)) + ' 抽籤中…</div><div class="text-4xl font-bold my-2 text-slate-300 break-all">' + esc(show) + '</div>';
+        await new Promise(function (res) { setTimeout(res, 40 + i * 7); });
+    }
+    lot.pool.splice(idx, 1);
+    var res = { seq: lot.results.length + 1, roomId: cur.roomId, room: cur.room, name: cur.name, ord: cur.ord, item: item, time: new Date().toISOString() };
+    lot.results.push(res);
+    lotShown = res;
+    var left = lotPendingList();
+    if (left.length) lot.current = left[0].roomId;
+    else lot.finishedAt = new Date().toISOString();
+    lotBusy = false;
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+    renderAll(); saveState();
+}
+/* 全部重抽：清除目前所有抽籤結果，用原本的設定重新抽（固定選項不變） */
+async function redrawAll() {
+    if (lotBusy) return toast("抽籤進行中，請稍候");
+    if (!lot.participants.length) return toast("全部都是人工排房，沒有需要重抽的房間");
+    var k = await ask({
+        title: "全部重抽？",
+        msg: "將清除目前 <b>" + lot.results.length + "</b> 筆抽籤結果，並用原本的設定重新抽。種子選手與未參加者的固定選項不變。<br><span class='text-sm text-slate-400'>已儲存的舊存證圖不會自動作廢，請自行留意。</span>",
+        buttons: [
+            { key: 'auto', label: '立即全部重抽（一次抽完）', cls: BTN_PRIMARY },
+            { key: 'manual', label: '清除結果，重新逐一抽', cls: 'bg-indigo-100 text-indigo-700' },
+            { key: 'cancel', label: '取消' }
+        ]
+    });
+    if (k !== 'auto' && k !== 'manual') return;
+    lot.pool = [];
+    lot.items.forEach(function (it) { for (var i = 0; i < it.qty; i++) lot.pool.push(it.name); });
+    lot.results = []; lot.finishedAt = null; lot.phase = 'draw';
+    lot.startedAt = new Date().toISOString();
+    lot.current = lot.participants[0].roomId;
+    lotShown = null; lotJpgBlob = null;
+    if (k === 'auto') {
+        lot.participants.forEach(function (p) {
+            var idx = randInt(lot.pool.length), item = lot.pool.splice(idx, 1)[0];
+            lot.results.push({ seq: lot.results.length + 1, roomId: p.roomId, room: p.room, name: p.name, ord: p.ord, item: item, time: new Date().toISOString() });
+        });
+        lot.finishedAt = new Date().toISOString();
+        lotShown = lot.results[lot.results.length - 1];
+    }
+    renderAll(); saveState();
+    window.scrollTo(0, 0);
+    toast(k === 'auto' ? "已全部重抽完成" : "已清除結果，請重新抽籤");
+}
+function finishLot() {
+    lot.phase = 'done';
+    if (!lot.finishedAt) lot.finishedAt = new Date().toISOString();
+    renderAll(); saveState();
+    window.scrollTo(0, 0);
+}
+
+/* ---- 紀錄 / 存證圖 ---- */
+/* 結果一律依房號數字排序；沒有房號者排在最後（依輸入順序） */
+function lotCmp(a, b) {
+    if (a.room && b.room) return numSort(a.room, b.room);
+    if (a.room) return -1;
+    if (b.room) return 1;
+    return (a.ord || 0) - (b.ord || 0);
+}
+function renderLotLog() {
+    var done = lot.phase === 'done';
+    var rows = lot.results.slice();
+    if (done) rows = rows.concat((lot.fixed || []).map(function (f) { return { room: f.room, name: f.name, item: f.item, ord: f.ord, seq: 0 }; }));
+    rows.sort(lotCmp);
+    $('lotLogCard').classList.toggle('hidden', !rows.length || lot.phase === 'setup');
+    $('lotLogTitle').textContent = done ? '📋 全部結果（依房號排序）' : '📜 已抽結果（依房號排序）';
+    $('lotLog').innerHTML = rows.map(function (r) {
+        return '<div class="flex items-center gap-2 px-2 py-2 bg-slate-50 border rounded-lg">' +
+            '<b class="w-16 shrink-0 text-base">' + esc(r.room || '—') + '</b>' +
+            '<span class="flex-1 min-w-0 truncate text-base">' + esc(cleanName(r.name)) + '</span>' +
+            '<span class="shrink-0 text-[13px] font-bold text-white rounded-full px-2.5 py-0.5 max-w-[40%] truncate" style="background:' + lotItemColor(r.item) + '">' + esc(r.item) + '</span>' +
+            (r.seq ? '<button data-lotproof="' + r.seq + '" class="shrink-0 w-9 h-9 rounded-lg border bg-white text-lg leading-none" aria-label="儲存存證圖">📸</button>' : '<span class="shrink-0 w-9"></span>') + '</div>';
+    }).join('');
+}
+
+function buildProofCanvas(r) {
+    var t = getTripInfo(), W = 900, H = 800, scale = 2;
+    var cv = document.createElement('canvas'); cv.width = W * scale; cv.height = H * scale;
+    var ctx = cv.getContext('2d'); ctx.scale(scale, scale);
+    var col = lotItemColor(r.item);
+    ctx.fillStyle = "#f1f5f9"; ctx.fillRect(0, 0, W, H);
+    var g = ctx.createLinearGradient(0, 0, W, 200); g.addColorStop(0, "#1e3a8a"); g.addColorStop(1, "#4f46e5");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, 200);
+    ctx.textAlign = "left"; ctx.fillStyle = "#ffffff"; ctx.font = "bold 56px " + FONT;
+    ctx.fillText("🎲 抽籤存證", 40, 90);
+    ctx.font = "30px " + FONT; ctx.fillStyle = "#c7d2fe";
+    ctx.fillText(fitText(ctx, t.hotel + (t.date ? "　" + t.date + " 入住" : ""), W - 80), 40, 150);
+
+    ctx.fillStyle = "#ffffff"; rr(ctx, 36, 232, W - 72, 440, 24); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 6; rr(ctx, 36, 232, W - 72, 440, 24); ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 72px " + FONT;
+    ctx.fillText(fitText(ctx, r.room || cleanName(r.name), W - 160), W / 2, 330);
+    ctx.fillStyle = "#334155"; ctx.font = "bold 44px " + FONT;
+    ctx.fillText(fitText(ctx, r.room ? cleanName(r.name) : "", W - 160), W / 2, 396);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "34px " + FONT;
+    ctx.fillText("抽中", W / 2, 462);
+    var fs = 96; ctx.font = "bold " + fs + "px " + FONT;
+    while (fs > 40 && ctx.measureText(r.item).width > W - 160) { fs -= 4; ctx.font = "bold " + fs + "px " + FONT; }
+    ctx.fillStyle = col; ctx.fillText(fitText(ctx, r.item, W - 160), W / 2, 570);
+    ctx.fillStyle = "#64748b"; ctx.font = "32px " + FONT;
+    ctx.fillText("第 " + r.seq + " / " + lot.participants.length + " 位", W / 2, 640);
+
+    var code = hashCode([t.hotel, t.date, r.seq, r.room, r.name, r.item, r.time].join('|'));
+    ctx.fillStyle = "#475569"; ctx.font = "28px " + FONT;
+    ctx.fillText("抽籤時間　" + fmtDateTime(r.time), W / 2, 722);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "24px " + FONT;
+    ctx.fillText("驗證碼 " + code + "　｜　由系統於抽籤當下產生", W / 2, 764);
+    return cv;
+}
+async function saveLotProof(seq) {
+    var r = lot.results.find(function (x) { return x.seq === seq; });
+    if (!r) return;
+    var blob = await canvasToBlob(buildProofCanvas(r));
+    if (!blob) return toast("產生存證圖失敗");
+    var t = getTripInfo();
+    var name = (t.hotel + "_抽籤存證_" + r.room + "_" + r.item + ".png").replace(/[\\\/:*?"<>|\s]+/g, '_');
+    try { await saveBlobFile(blob, name); toast("已儲存存證圖"); } catch (e) { saveErr(e); }
+}
+
+/* ---- 完成：文字與 JPG 總表 ---- */
+function lotNameText(name) { return lot.mask ? maskPeople(name) : cleanName(name); }
+function lotSortedResults() {
+    return lot.results.slice().sort(function (a, b) { return numSort(a.room, b.room); });
+}
+/* 複製文字：每間房一行「住客（結果）」，不分類別；依房號排序 */
+function lotFinalRows() {
+    var rows = lot.results.map(function (r) { return { room: r.room, name: r.name, item: r.item, ord: r.ord || 0 }; })
+        .concat((lot.fixed || []).map(function (f) { return { room: f.room, name: f.name, item: f.item, ord: f.ord || 0 }; }));
+    rows.sort(lotCmp);   // 依房號數字排序；沒有房號的排在最後
+    return rows;
+}
+function lotText() {
+    return lotFinalRows().map(function (r) { return (r.name ? lotNameText(r.name) : r.room) + "（" + r.item + "）"; }).join("\n");
+}
+function buildLotJpgCanvas() {
+    var W = 900, P = 36, rowH = 76, thH = 50, t = getTripInfo();
+    var rows = lotFinalRows();
+    var mc = document.createElement('canvas').getContext('2d');
+    mc.font = "bold 26px " + FONT;
+    var chips = [];
+    lot.items.forEach(function (it, i) {
+        var n = rows.filter(function (r) { return r.item === it.name; }).length;
+        if (!n) return;
+        var txt = it.name + " " + n + " 間";
+        chips.push({ t: txt, w: mc.measureText(txt).width + 36, c: LOT_COLORS[i % LOT_COLORS.length] });
+    });
+    var chipRows = 1, cx = P;
+    chips.forEach(function (c) { if (cx + c.w > W - P) { cx = P; chipRows++; } cx += c.w + 12; });
+    var headerH = 190, statH = 24 + chipRows * 60 + 14, footerH = 110;
+    var H = headerH + statH + thH + rows.length * rowH + 30 + footerH;
+    var scale = Math.min(2, Math.floor(16000 / H) || 1);
+    var cv = document.createElement('canvas'); cv.width = W * scale; cv.height = H * scale;
+    var ctx = cv.getContext('2d'); ctx.scale(scale, scale);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+
+    var g = ctx.createLinearGradient(0, 0, W, headerH); g.addColorStop(0, "#1e3a8a"); g.addColorStop(1, "#7c3aed");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, headerH);
+    ctx.textAlign = "left"; ctx.fillStyle = "#ffffff"; ctx.font = "bold 52px " + FONT;
+    ctx.fillText(fitText(ctx, "🎲 " + t.hotel, W - 2 * P), P, 80);
+    ctx.font = "bold 36px " + FONT; ctx.fillStyle = "#ede9fe"; ctx.fillText("排房表", P, 134);
+    ctx.font = "28px " + FONT; ctx.fillStyle = "#ddd6fe";
+    ctx.fillText(fitText(ctx, (t.date ? t.date + " 入住　" : "") + "共 " + rows.length + " 間", W - 2 * P), P, 172);
+
+    var y = headerH + 24; cx = P;
+    ctx.font = "bold 26px " + FONT;
+    chips.forEach(function (c) {
+        if (cx + c.w > W - P) { cx = P; y += 60; }
+        ctx.fillStyle = c.c; rr(ctx, cx, y, c.w, 46, 23); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.fillText(c.t, cx + c.w / 2, y + 33);
+        cx += c.w + 12;
+    });
+    ctx.textAlign = "left";
+    y = headerH + statH;
+
+    var colRoom = P + 24, colName = P + 210, colItem = P + 560;
+    ctx.fillStyle = "#e2e8f0"; ctx.fillRect(P, y, W - 2 * P, thH);
+    ctx.fillStyle = "#475569"; ctx.font = "bold 26px " + FONT;
+    ctx.fillText("房號", colRoom, y + 35); ctx.fillText("住客", colName, y + 35); ctx.fillText("結果", colItem, y + 35);
+    y += thH;
+    rows.forEach(function (r, i) {
+        ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#f8fafc"; ctx.fillRect(P, y, W - 2 * P, rowH);
+        ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(P, y + rowH); ctx.lineTo(W - P, y + rowH); ctx.stroke();
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#0f172a"; ctx.font = "bold 40px " + FONT; ctx.fillText(fitText(ctx, r.room, colName - colRoom - 12), colRoom, y + 52);
+        var nm = lotNameText(r.name), fs = 34; ctx.font = "bold " + fs + "px " + FONT;
+        while (fs > 22 && ctx.measureText(nm).width > colItem - colName - 14) { fs -= 2; ctx.font = "bold " + fs + "px " + FONT; }
+        ctx.fillStyle = "#1e293b"; ctx.fillText(fitText(ctx, nm, colItem - colName - 14), colName, y + 50);
+        var pw = W - P - 16 - colItem, col = lotItemColor(r.item), ifs = 30;
+        ctx.font = "bold " + ifs + "px " + FONT;
+        while (ifs > 20 && ctx.measureText(r.item).width > pw - 28) { ifs -= 2; ctx.font = "bold " + ifs + "px " + FONT; }
+        var txt = fitText(ctx, r.item, pw - 28), tw = ctx.measureText(txt).width + 28;
+        ctx.fillStyle = col; rr(ctx, colItem, y + 14, tw, 48, 24); ctx.fill();
+        ctx.fillStyle = "#ffffff"; ctx.fillText(txt, colItem + 14, y + 47);
+        y += rowH;
+    });
+    y += 30;
+    ctx.textAlign = "center"; ctx.fillStyle = "#64748b"; ctx.font = "24px " + FONT;
+    ctx.fillText("抽籤時間　" + fmtDateTime(lot.startedAt) + (lot.finishedAt ? " ～ " + fmtDateTime(lot.finishedAt) : ""), W / 2, y + 30);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "22px " + FONT;
+    ctx.fillText("驗證碼 " + hashCode(lotText()) + (lot.mask ? "　※ 姓名已遮蔽" : ""), W / 2, y + 66);
+    return cv;
+}
+async function refreshLotJpg() {
+    var seq = ++lotJpgSeq;
+    var cv = buildLotJpgCanvas();
+    var blob = await new Promise(function (res) { cv.toBlob(res, 'image/png'); });
+    if (!blob || seq !== lotJpgSeq) return;
+    lotJpgBlob = blob;
+    var url = await blobToDataURL(blob);
+    if (seq !== lotJpgSeq) return;
+    $('lotJpgImg').src = url; $('lotJpgImg').classList.remove('hidden');
+}
+function lotFileBase() {
+    var t = getTripInfo();
+    return (t.hotel + "_排房表" + (t.date ? "_" + t.date : "") + (lot.mask ? "_個資保護" : "")).replace(/[\\\/:*?"<>|\s]+/g, '_');
+}
+async function saveLotJpg() {
+    if (!lotJpgBlob) return toast("圖片尚未產生，請稍候");
+    try { await saveBlobFile(lotJpgBlob, lotFileBase() + ".png"); toast("已儲存排房表 PNG"); } catch (e) { saveErr(e); }
+}
+async function saveLotTxt() {
+    try { await saveBlobFile(new Blob([lotText()], { type: 'text/plain' }), lotFileBase() + ".txt"); toast("已儲存文字檔"); } catch (e) { saveErr(e); }
+}
+function copyLotText() { copyTextToClipboard(lotText(), "已複製抽籤結果文字"); }
+
+function copyTextToClipboard(text, msg) {
+    var done = function () { toast(msg || "已複製"); };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, function () { legacyCopy(text); done(); });
+    } else { legacyCopy(text); done(); }
+}
+
+function renderLottery() {
+    $('lotSetup').classList.toggle('hidden', lot.phase !== 'setup');
+    $('lotDraw').classList.toggle('hidden', lot.phase !== 'draw');
+    $('lotDone').classList.toggle('hidden', lot.phase !== 'done');
+    if (lot.phase === 'setup') renderLotSetup();
+    else if (lot.phase === 'draw') renderLotDraw();
+    else { $('lotMask').checked = !!lot.mask; refreshLotJpg(); }
+    renderLotLog();
+}
+
+function initLottery() {
+    $('lotItems').value = lot.itemsText || '';
+    $('lotList').value = lot.listText || '';
+    $('lotList').addEventListener('input', function () { lot.listText = this.value; renderLotSetup(); saveState(); });
+    $('lotItems').addEventListener('input', function () { lot.itemsText = this.value; renderLotSetup(); saveState(); });
+    $('lotPalette').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-lotbrush]');
+        if (!b) return;
+        var it = parseLotItems(lot.itemsText).items[Number(b.getAttribute('data-lotbrush'))];
+        if (!it) return;
+        lot.brush = lot.brush === it.name ? null : it.name;
+        renderLotChecks(); saveState();
+    });
+    $('lotRoomGrid').addEventListener('click', function (e) {
+        var c = e.target.closest('[data-lotcell]');
+        if (c) lotTapCell(c.getAttribute('data-lotcell'));
+    });
+    $('btnLotManualClear').addEventListener('click', function () {
+        if (!Object.keys(lot.manual || {}).length) return toast("目前沒有人工排房的房間");
+        lot.manual = {}; renderLotSetup(); saveState(); toast("已清除人工排房");
+    });
+    $('btnLotStart').addEventListener('click', startLot);
+    $('btnLotDraw').addEventListener('click', doLotDraw);
+    $('btnLotFinish').addEventListener('click', finishLot);
+    $('btnLotProof').addEventListener('click', function () { if (lotShown) saveLotProof(lotShown.seq); });
+    $('btnLotReset').addEventListener('click', resetLot);
+    $('btnLotReset2').addEventListener('click', resetLot);
+    $('btnLotRedraw').addEventListener('click', redrawAll);
+    $('btnLotRedraw2').addEventListener('click', redrawAll);
+    $('lotPending').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-lotpick]');
+        if (!b || lotBusy) return;
+        lot.current = b.getAttribute('data-lotpick');
+        lotShown = null; renderLotDraw(); saveState();
+    });
+    $('lotLog').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-lotproof]');
+        if (b) saveLotProof(Number(b.getAttribute('data-lotproof')));
+    });
+    $('lotMask').addEventListener('change', function () { lot.mask = this.checked; refreshLotJpg(); saveState(); });
+    $('btnLotJpg').addEventListener('click', saveLotJpg);
+    $('btnLotTxt').addEventListener('click', saveLotTxt);
+    $('btnLotCopy').addEventListener('click', copyLotText);
+}
+
+/* ===================== 初始化 ===================== */
+document.addEventListener('DOMContentLoaded', function () {
+    $('checkInDate').value = fmtDate(new Date());
+    $('noteInput').value = "📌 以上排房為預排，若有需微調，請和領隊阿杰反應，到大廳現場幫貴賓處理。謝謝。\n\n📌 如有任何問題或需協助，請隨時聯繫領隊阿杰。\n\n📌領隊房號：";
+    restoreState();
+
+    document.querySelectorAll('.tab').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var n = Number(this.getAttribute('data-step'));
+            if ((n === 2 || n === 3) && isDirty()) { startLoad(); return; }   // 輸入了新名單，先載入再排房
+            goStep(n);
+        });
+    });
+
+    $('btnStart').addEventListener('click', startLoad);
+    $('btnSample').addEventListener('click', fillSample);
+    $('btnReset').addEventListener('click', resetAll);
+    $('btnAuto').addEventListener('click', function () { autoAssign(); });
+    $('btnUndo').addEventListener('click', undo);
+    $('btnUndo2').addEventListener('click', undo);
+    $('btnClear').addEventListener('click', clearAll);
+    $('btnRearrange').addEventListener('click', rearrangeAll);
+    $('btnCopy').addEventListener('click', function () { copyAssignedData(false); });
+    $('btnCopyMask').addEventListener('click', function () { copyAssignedData(true); });
+    $('btnDownload').addEventListener('click', downloadPNG);
+    $('btnShare').addEventListener('click', sharePNG);
+    initLottery();
+    $('btnGroupBuild').addEventListener('click', function () { buildGroupExports(false); });
+    $('btnGroupAll').addEventListener('click', saveAllGroups);
+    $('groupExportList').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-gdl]');
+        if (b) saveGroup(Number(b.getAttribute('data-gdl')));
+    });
+    $('btnHideType').addEventListener('click', function () { setHideType(!hideType); });
+    $('optHideType').addEventListener('change', function () { setHideType(this.checked); });
+    $('appVer').textContent = '版本 v' + APP_VERSION;
+    if (IS_NATIVE) {
+        $('btnShare').classList.add('hidden');
+        $('btnDownload').parentNode.classList.replace('grid-cols-2', 'grid-cols-1');
+        $('btnDownload').textContent = '📲 儲存／分享 PNG';
+        var AppPlugin = Cap.Plugins && Cap.Plugins.App;
+        if (AppPlugin) AppPlugin.addListener('backButton', function () {
+            if (!$('dlg').classList.contains('hidden')) { $('dlg').click(); return; }   // 關閉對話框
+            if (swapSource !== null) { swapSource = null; renderAll(); return; }          // 結束對調模式
+            if (currentStep > 1) { goStep(currentStep - 1); return; }                      // 回上一步
+            AppPlugin.exitApp();
+        });
+    } else if (!(navigator.canShare && navigator.share)) {
+        $('btnShare').classList.add('hidden');
+        $('btnDownload').parentNode.classList.replace('grid-cols-2', 'grid-cols-1');
+    }
+
+    $('roomInput').addEventListener('change', function () { normalizeRoomInput(); updateLive(); saveState(); });
+
+    var liveDebounced = debounce(function () { updateLive(); renderHeader(); saveState(); }, 200);
+    ['hotelName', 'checkInDate', 'stayNights', 'blockDigits', 'floorDigits', 'roomInput', 'guestInput']
+        .forEach(function (id) { $(id).addEventListener('input', liveDebounced); });
+
+    ['blockDigits', 'floorDigits'].forEach(function (id) {
+        $(id).addEventListener('input', function () { applyFloorSettings(false); });
+    });
+
+    var prevDebounced = debounce(function () { saveState(); schedulePreview(0); }, 300);
+    $('noteInput').addEventListener('input', prevDebounced);
+    ['optGroup', 'optMask', 'optVacant', 'optNote'].forEach(function (id) {
+        $(id).addEventListener('change', function () { saveState(); schedulePreview(0); });
+    });
+
+    // 事件委派
+    // 點 ❌ 時不讓輸入框先失焦（失焦會觸發整理並重繪，導致第一下點擊落空）
+    [$('liveInfo'), $('roomList')].forEach(function (box) {
+        box.addEventListener('mousedown', function (e) {
+            if (e.target.closest('[data-del-room],[data-del-g]')) e.preventDefault();
+        });
+    });
+    $('roomList').addEventListener('click', function (e) {
+        var r = e.target.closest('[data-del-room]');
+        if (r) deleteParsedRoom(Number(r.getAttribute('data-del-room')));
+    });
+    $('liveInfo').addEventListener('click', function (e) {
+        var r = e.target.closest('[data-del-room]');
+        if (r) return deleteParsedRoom(Number(r.getAttribute('data-del-room')));
+        var g = e.target.closest('[data-del-g]');
+        if (g) deleteParsedGuest(Number(g.getAttribute('data-del-g')), Number(g.getAttribute('data-del-i')));
+    });
+    $('roomGrid').addEventListener('click', function (e) {
+        var f = e.target.closest('[data-free-room]');
+        if (f) return freeRoom(Number(f.getAttribute('data-free-room')));
+        var b = e.target.closest('[data-rid]');
+        if (b) onRoomTap(Number(b.getAttribute('data-rid')));
+    });
+    $('pendingGuests').addEventListener('click', function (e) {
+        var g = e.target.closest('[data-guest]');
+        if (g) return selectGuest(g.getAttribute('data-guest'));
+        if (e.target.closest('[data-act="toExport"]')) goStep(3);
+    });
+    $('selBar').addEventListener('click', function (e) {
+        var a = e.target.closest('[data-act]');
+        if (!a) return;
+        if (a.getAttribute('data-act') === 'clearSel') { selectedGuest = null; renderAll(); }
+        else if (a.getAttribute('data-act') === 'cancelSwap') { swapSource = null; selectedGuest = selectedGuest || firstGuest(); renderAll(); }
+        else if (a.getAttribute('data-act') === 'toExport') goStep(3);
+    });
+    $('filterBar').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-filter]');
+        if (b) { roomFilter = b.getAttribute('data-filter'); renderFilter(); renderRooms(); }
+    });
+    $('assignedList').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-free]');
+        if (!b) return;
+        var a = assigned.find(function (x) { return String(x.id) === b.getAttribute('data-free'); });
+        if (!a) return;
+        snap(); unassign(a);
+        if (!selectedGuest) selectedGuest = firstGuest();
+        commit();
+        toast("已解除 " + a.room + "（可按「復原」還原）");
+    });
+
+    if (rooms.length && !selectedGuest) selectedGuest = firstGuest();
+    updateLive();
+    goStep((rooms.length || currentStep === 4) ? currentStep : 1);
+});
+</script>
+</body>
+</html>
